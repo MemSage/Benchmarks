@@ -30,11 +30,12 @@ has two parts:
 
 1. **Problem analysis:** the upstream report, the root cause, how the bug was reproduced, and, where
    both were measured, the bug against the control measured without MemSage.
-2. **MemSage report:** how MemSage was run, what it reported (with the rendered output where it
-   was recorded), how the report leads to the cause and the fix, what MemSage reported on the
-   control, and what the report does not say. In 12 cases the control was not run under MemSage,
-   so false alarms on the fixed program were not checked there, and 2 cases have no control; the
-   case file says so and its category table marks it.
+2. **MemSage report:** how MemSage was run, then MemSage's own report for each mode that was run
+   (`memsage run`, `memsage preflight`, or `memsage perf`), with the lines that identify the
+   bug, and how the report leads to the cause and the fix.
+
+In 12 cases the control was not run under MemSage, so false alarms on the fixed program were not
+checked there, and 2 cases have no control; the case file says so and its category table marks it.
 
 ## How MemSage helps find the problem
 

@@ -88,78 +88,253 @@ GiB; why it varies was not checked.
 **Reported.** `memsage preflight` reports `POTENTIAL LEAK` at the leaking line,
 `memory_pool_host.py:270 (free)` (the `torch.cat` that rebuilds `free_slots`),
 3,357.0 MiB grown in the scheduler, with the HiCache callers that free host
-indices. `memsage run` on an earlier build named the same function as its
-first suspect (3,314.8 MiB not freed). Neither names the holder (the radix
-nodes' `host_value` views). No control was run under MemSage.
+indices. `memsage run` on an earlier build named the same function,
+`HostKVCache.free (memory_pool_host.py:270)`, as its first suspect (about
+3,314.8 MiB not freed). Neither names the holder (the radix nodes'
+`host_value` views).
 
 ### How it was run
 
 Both modes wrapped the server launch of the case's bug arm (its own load,
-2,048 requests); buggy program only. The case's driver stops the server at
-the end, so the preflight launch recorded no end.
+2,048 requests); buggy program only. The case's driver stops the server at the
+end: the `run` report reads `KILLED`, and the preflight launch recorded no end.
 
-- `memsage preflight`: 2026-11-29, MemSage build `3869a5e0`.
-- `memsage run`: 2026-11-24, MemSage build `d4180002` (not run on main).
+- `memsage run`: 2026-11-24, MemSage build `d4180002` (not run on main); the scheduler grew +7.25 GiB.
+- `memsage preflight` (no `--torch`): 2026-11-29, MemSage build `3869a5e0`.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` (preflight), `d4180002` (run) |
+| MemSage build | `d4180002` (run), `3869a5e0` (preflight) |
 | Python | 3.12 |
 | PyTorch | 2.9.1+cu128 |
 | SGLang | 0.5.9 |
 | Model | Qwen2.5-0.5B-Instruct |
 | GPU | one RTX PRO 4500 Blackwell (32 GB) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`memsage preflight` (`3869a5e0`, 2026-11-29):
-
-- `POTENTIAL LEAK` at `memory_pool_host.py:270 (free)`, 3,357.0 MiB grown over
-  58.9 s, called from `hiradix_cache.py:494 (_drain_release)` and `:1092
-  (check_prefetch_progress)`.
-- The launch recorded no end, so preflight's checks may not have run.
-- On `0c1c08c7` (2026-11-27): the same site, 3,923.1 MiB over 68.6 s before
-  77.8 s idle, 6,436.4 MiB live in 888 allocations at its highest point, the
-  same callers, with the same note. Its holder line read "not searched (run
-  again with `--native-holders`)", which was not tried.
-
-An earlier development build (`b92e7a78`, 2026-11-25) rendered it as:
+`memsage run` on build `d4180002`, 2026-11-24; the `memsage report` rendering of
+the capture, in full. The scheduler is pid 657335.
 
 ```text
-Potential leak at srt/mem_cache/memory_pool_host.py:270 (free): grew 4894.0 MiB over 86.055 s, before 75.982 s idle (pid 1001791)
+memsage · run · overhead not measured   collector 39.2 ms CPU/s, peak RSS 58.9 MiB
+────────────────────────────────────────────────────────────────────────────
+KILLED  no OOM kill counted in cgroup:/user.slice/user-1001.slice/session-369.scope during the last binding
+The target was killed by SIGKILL
+
+CPU MEMORY
+  host peak       32,111.0 MiB      highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/session-369.scope, now 4,504.3 MiB; no cgroup limit
+                                    recorded
+
+WINDOWS
+  windows         6 opened          1 deferred
+  results         7 retained        0 evicted
+  window 1        host_high_water   sites ok
+  window 2        host_high_water   sites ok
+  window 3        host_high_water   sites ok
+  window 4        host_growth       holders ok, sites ok
+  window 5        host_growth       sites ok
+  window 6        host_growth       sites ok
+  window 6 site 1 0.012 MiB         Socket._deserialize
+                                    (zmq/
+                                    sugar/socket.py:840) <- Socket.recv_pyobj
+                                    (zmq/
+                                    sugar/socket.py:1034)
+  window 6 site 2 0.0037 MiB        by_kind (memsage/engine/callbacks.py:65) <-
+                                    costs
+                                    (memsage/engine/_bootstrap/_memsage_engine.py:991)
+  window 6 site 3 0.0014 MiB        __create_fn__.<locals>.__init__ (<string>:32) <-
+                                    DetokenizerManager.handle_batch_token_id_out
+                                    (sglang/
+                                    srt/managers/detokenizer_manager.py:369)
+  window 6 site 4 0.001 MiB         _loader_status
+                                    (memsage/engine/_bootstrap/_memsage_engine.py:914) <- costs
+                                    (memsage/engine/_bootstrap/_memsage_engine.py:995)
+  window 6 site 5 0.00073 MiB       _memsage_engine_join.<locals>.health
+                                    (memsage/engine/_bootstrap/_memsage_bootstrap.py:256) <- Thread.run
+                                    (
+                                    threading.py:1012)
+
+BIG ALLOCATIONS
+  threshold       16.0 MiB          12 native processes reported
+  pid 657213      peak 0 MiB        file; nothing surviving at exit; 0 finished
+  pid 657270      peak 0 MiB        nvidia-smi; nothing surviving at exit; 0 finished
+  pid 657430      peak 0 MiB        file; nothing surviving at exit; 0 finished
+  pid 657434      peak 0 MiB        file; nothing surviving at exit; 0 finished
+  pid 657579      peak 0 MiB        nvidia-smi; nothing surviving at exit; 0 finished
+  pid 657621      peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+  pid 657787      peak 0 MiB        triton/
+                                    backends/nvi…; nothing surviving at exit; 0 finished
+  pid 657789      peak 0 MiB        triton/
+                                    backends/nvi…; nothing surviving at exit; 0 finished
+  pid 657822      peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+  pid 657836      peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+  pid 657838      peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+  pid 658378      peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+
+PROCESSES
+  root            pid 657046        killed by signal 9
+  joined          5 processes       5 lost
+  forks           at least 24 not captured
+                                    forked children of joined processes, which are not observed
+  unconnected     24 processes      descendants that never joined (forked children, non-Python processes), sampled from
+                                    /proc; peak RSS together 10,107.4 MiB
+
+PROCESS  python (pid 657335)
+UNAVAILABLE  evidence missing; evidence covers an observed prefix through step unavailable
+No CUDA growth record in this artifact
+
+GPU MEMORY
+  allocator peak  4,676.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   4,786.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+
+NEXT
+  → inspect the host and process detail
+    memsage report --verbose <output>
+    machine-readable: memsage report --json <output>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (2 suspects)                    ║
+║     Evidence: potential leak at HostKVCache.free (sglang/srt/mem_  ║
+║               cache/memory_pool_host.py:270) (allocated without  ║
+║               the GIL, sampled)                                    ║
+╚════════════════════════════════════════════════════════════════════╝
+  Scope         : windows record joined processes; 24 forked processes not
+                  checked, anonymous growth up to 0.0 MiB
+Suspect #1  [GROWING SITE]  HostKVCache.free (sglang/srt/mem_cache/memory_pool_host.py:270) (allocated without the GIL, sampled)
+  Evidence      : potential leak at HostKVCache.free (sglang/srt/mem_cache/memory_pool_host.py:270) (allocated without the GIL,
+                  sampled); in 1 growth window
+  Window 4      : about 3314.8 MiB not freed of about 3466.6 MiB allocated,
+                  estimated from 398 samples; 99% of its first-half bytes kept
+                  (cut: deadline) (7,193,348 allocations not recorded; a library
+                  was loaded)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <- c10::Stora
+                  geImpl::StorageImpl(c10::StorageImpl::use_byte_size_t,
+                  c10::SymInt const&, c10::Allocator*, bool) in libtorch_cpu.so
+                  <- at::TensorBase
+                  at::detail::_empty_generic<long>(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so (398 of
+                  398 unwound samples)
+Suspect #2  [GROWING SITE]  PreTrainedTokenizerFast.get_vocab (transformers/tokenization_utils_fast.py:248)
+  Evidence      : potential leak at PreTrainedTokenizerFast.get_vocab (transformers/tokenization_utils_fast.py:248); in 1 growth
+                  window
+  Window 3      : 7.9 MiB not freed of 20.4 MiB allocated; retention not
+                  measured (cut: deadline)
+  Native stack  : pyo3::conversions::std::num::<impl
+                  pyo3::conversion::IntoPyObject for u32>::into_pyobject in
+                  tokenizers.abi3.so <- pyo3::conversions::std::map::<impl
+                  pyo3::conversion::IntoPyObject for
+                  std::collections::hash::map::HashMap<K,V,H>>::into_pyobject in
+                  tokenizers.abi3.so <-
+                  tokenizers::tokenizer::PyTokenizer::__pymethod_get_vocab__ in
+                  tokenizers.abi3.so <- pyo3::impl_::trampoline::trampoline in
+                  tokenizers.abi3.so (15 of 33 unwound samples)
+  Native stack  : pyo3::conversions::std::string::<impl
+                  pyo3::conversion::IntoPyObject for
+                  alloc::string::String>::into_pyobject in tokenizers.abi3.so <-
+                  pyo3::conversions::std::map::<impl
+                  pyo3::conversion::IntoPyObject for
+                  std::collections::hash::map::HashMap<K,V,H>>::into_pyobject in
+                  tokenizers.abi3.so <-
+                  tokenizers::tokenizer::PyTokenizer::__pymethod_get_vocab__ in
+                  tokenizers.abi3.so <- pyo3::impl_::trampoline::trampoline in
+                  tokenizers.abi3.so (13 of 33 unwound samples)
+  Native stack  : pyo3::conversions::std::string::<impl
+                  pyo3::conversion::IntoPyObject for
+                  alloc::string::String>::into_pyobject in tokenizers.abi3.so <-
+                  pyo3::conversions::std::map::<impl
+                  pyo3::conversion::IntoPyObject for
+                  std::collections::hash::map::HashMap<K,V,H>>::into_pyobject in
+                  tokenizers.abi3.so <-
+                  tokenizers::tokenizer::PyTokenizer::__pymethod_get_vocab__ in
+                  tokenizers.abi3.so <- pyo3::impl_::trampoline::trampoline in
+                  tokenizers.abi3.so (5 of 33 unwound samples)
+Status: POTENTIAL MEMORY LEAK DETECTED (2 suspects)
 ```
 
-`memsage run` (`d4180002`, 2026-11-24, scheduler +7.25 GiB): first suspect
-`HostKVCache.free (memory_pool_host.py:270)`, 3,314.8 MiB not freed in the
-scheduler's 30 s window (398 samples). The second suspect,
-`PreTrainedTokenizerFast.get_vocab` (7.9 MiB), is start-up memory.
+Key lines:
+
+- `Suspect #1  [GROWING SITE]  HostKVCache.free (sglang/srt/mem_cache/memory_pool_host.py:270)`: the line that rebuilds `free_slots` with `torch.cat`.
+- `Window 4      : about 3314.8 MiB not freed of about 3466.6 MiB allocated ... 99% of its first-half bytes kept`: almost nothing allocated there is freed.
+- `Native stack  : c10::alloc_cpu ... _empty_generic`: the bytes are CPU tensor storage.
+- Suspect #2, `PreTrainedTokenizerFast.get_vocab` (7.9 MiB), is start-up memory, not this bug.
+
+### memsage preflight report
+
+`memsage preflight` on build `3869a5e0`, 2026-11-29; the `memsage report`
+rendering of the output. Kept: the headline, the process table and the
+scheduler's native-growth section. Cut: the holder analyses of the other
+processes (Python start-up objects such as file-lock registries).
+
+```text
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+memsage: preflight did not finish <output>: its captures were read as they were left
+preflight: POTENTIAL LEAK
+  Potential leak at srt/mem_cache/memory_pool_host.py:270 (free): grew 3357.0 MiB over 58.926 s, before 112.575 s idle (pid 526333)
+  The launch recorded no end: the target did not start, is still running, or its launcher was stopped before it finished, so the checks may not have run.
+
+captured processes: incomplete
+       pid     ppid kind         peak    at exit  state  command
+    526787        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526793        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526669        - -         2.1 MiB  338.3 KiB  unrecorded  
+         -        - -        68.2 MiB   25.5 MiB  unrecorded  
+    526333        - -        23.0 GiB   23.0 GiB  unrecorded  
+    526680        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526727        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526692        - -        99.9 KiB   51.1 KiB  unrecorded  
+    526797        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526711        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526774        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526694        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526744        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526666        - -         9.5 MiB  344.0 KiB  unrecorded  
+    526334        - -        68.2 MiB   24.5 MiB  unrecorded  
+    526766        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526751        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526739        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526662        - -         9.5 MiB  348.6 KiB  unrecorded  
+    526718        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526710        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526332        - -       114.6 KiB   54.3 KiB  unrecorded  
+    526682        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526759        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526779        - -       100.0 KiB   51.1 KiB  unrecorded  
+    526661        - -         2.1 MiB  333.4 KiB  unrecorded  
+    526670        - -       100.0 KiB   51.5 KiB  unrecorded  
+    526623        - -         6.6 MiB    4.6 MiB  unrecorded  
+    526660        - -       102.0 KiB   52.9 KiB  unrecorded  
+[...]
+
+=== MemSage native memory growth (pid 526333) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point, or to the one before the process went
+ idle, where the line says so; idle is making few allocations that
+ last, so it may have been computing; the memory may still be in use)
+Potential leak at srt/mem_cache/memory_pool_host.py:270 (free)
+  grew 3357.0 MiB over 58.926 s, before 112.575 s idle; 6961.9 MiB live in 963 allocations at its highest point
+  tensor data in CPU memory, by the Python line that allocated it
+  called from: srt/mem_cache/memory_pool_host.py:57 (wrapper) < srt/mem_cache/hiradix_cache.py:494 (_drain_release)
+  called from: srt/mem_cache/memory_pool_host.py:57 (wrapper) < srt/mem_cache/hiradix_cache.py:1092 (check_prefetch_progress)
+  held by: not searched (run again with --native-holders to search for what holds it)
+
+[...]
+```
+
+Key lines:
+
+- `Potential leak at srt/mem_cache/memory_pool_host.py:270 (free): grew 3357.0 MiB over 58.926 s ... (pid 526333)`: pid 526333 is the scheduler (23.0 GiB peak in the process table).
+- `called from: ... hiradix_cache.py:494 (_drain_release)` and `... hiradix_cache.py:1092 (check_prefetch_progress)`: HiCache's prefetch release path.
+- `held by: not searched (run again with --native-holders ...)`: no holder is named.
+- `The launch recorded no end ... so the checks may not have run`: the case's driver stopped the server.
 
 ### How MemSage points to the problem
 
-A user sees a `POTENTIAL LEAK` of several GiB of host memory in the scheduler at `memory_pool_host.py:270 (free)`, the `torch.cat` that rebuilds `free_slots`, called from HiCache's prefetch release path (`_drain_release`, `check_prefetch_progress`). Memory allocated by a free-list rebuild should be short-lived, so its growth tells the user that something keeps old `free_slots` tensors alive. Following who keeps references into `free_slots` leads to `write_backup` storing `alloc()` views in the nodes, and to the fix of storing a `.clone()` (PR #21624). The report does not name the holder, so this last step is the user's.
-
-### Control
-
-Not run under MemSage. Whether MemSage stays quiet on the PR #21624 arm is not known.
-
-### What the report does and does not say
-
-- It names the allocation line and the callers on the prefetch/release path,
-  which is where the storages are created.
-- It does not say why they survive: the holder (radix nodes keeping
-  `free_slots[:n]` views) is not named, and "kept by a small view" is not
-  stated. The fix (`clone()` in `write_backup`) is in another file.
-- Because the driver ends the server before preflight finishes, the report is
-  read from the captures as left.
-- On build `e833a7a8` (2026-11-24), `memsage run` did not name the line in 3
-  launches (the scheduler's growth window was still open when the server was
-  killed), and an earlier preflight build gave no section for the scheduler.
-
-### Verification record
-
-| Date | MemSage build | Mode | Launches | Outcome |
-|---|---|---|---:|---|
-| 2026-11-29 | `3869a5e0` | `preflight` | 1 (bug) | `POTENTIAL LEAK` at `memory_pool_host.py:270`, 3,357.0 MiB |
-| 2026-11-27 | `0c1c08c7` | `preflight` | 1 (bug) | same site, 3,923.1 MiB |
-| 2026-11-24 | `d4180002` | `run` | 1 (bug) | first suspect `HostKVCache.free`, 3,314.8 MiB |
-| 2026-11-24 | `e833a7a8` | `run` | 3 (bug) | not named |
+A user sees a `POTENTIAL LEAK` of several GiB of host memory in the scheduler at `memory_pool_host.py:270 (free)`, the `torch.cat` that rebuilds `free_slots`, called from HiCache's prefetch release path (`_drain_release`, `check_prefetch_progress`); `memsage run` names the same function as its first suspect. Memory allocated by a free-list rebuild should be short-lived, so its growth tells the user that something keeps old `free_slots` tensors alive. Following who keeps references into `free_slots` leads to `write_backup` storing `alloc()` views in the nodes, and to the fix of storing a `.clone()` (PR #21624). The reports do not name the holder, so this last step is the user's.

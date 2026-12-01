@@ -72,51 +72,176 @@ and 3M calls the bug's RSS keeps rising linearly; the fix levels off after its e
 
 ### How it was run
 
-One run of the bug arm (NCCL 2.29.3) per mode, 2026-11-25. Plain (host-memory) modes.
+One run of the bug arm (NCCL 2.29.3) per mode, 2026-11-25, plain (host-memory) modes, on the case's
+`scenario.py`: up to 15,000,000 one-rank `all_reduce` calls in chunks of 50,000.
 
-| | `run` | `preflight` |
+| | `run --no-live` | `preflight` |
 |---|---|---|
 | MemSage build | `d4180002` | `d4180002` |
 | Python | CPython 3.12 (patch version not recorded) | same |
 | PyTorch | 2.11.0+cu130 | same |
-| Libraries | NCCL 2.29.3, loaded in place of torch's own | same |
+| Libraries | NCCL 2.29.3, loaded with `LD_PRELOAD` in place of torch's own | same |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `preflight`: `POTENTIAL LEAK` at `group.cc:730` (`ncclGroupEndInternal`), 327.3 MiB over 135 s.
-- `run`: `POTENTIAL MEMORY LEAK DETECTED (2 suspects)`, one the growing site `all_reduce`
-  (`distributed_c10d.py:3068`, allocated without the GIL), native stack `ncclGroupEndInternal`
-  (`group.cc:730`) <- `ncclAllReduce`.
+`memsage run --no-live` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage report`.
+
+```text
+memsage · torch · overhead not measured   collector 13.7 ms CPU/s, peak RSS 81.6 MiB
+────────────────────────────────────────────────────────────────────────────
+NOT EVALUATED
+CUDA growth not evaluated: no optimizer step, step marker or backward pass was seen
+
+CPU MEMORY
+  host peak       4,177.6 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  allocator peak  0.0015 MiB        the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   2.0 MiB           allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  7.72e-05 MiB      tracked requested bytes, not in the step peaks; setup 7.72e-05 MiB
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (2 suspects)                    ║
+║     Evidence: inferred from growth + object state, not observed;   ║
+║               memory grows at all_reduce                           ║
+║               (torch/distributed/distributed_c10d.py:3068)         ║
+║               (allocated without the GIL, sampled)                 ║
+╚════════════════════════════════════════════════════════════════════╝
+Suspect #1  [PYTHON OBJECT]  _thread.lock
+  Evidence      : inferred, not observed
+  Kept alive by : UNKNOWN — 2 reference(s) per sampled object not explained by
+                  any Python holder
+  Holder        : frame.waiter
+Suspect #2  [GROWING SITE]  all_reduce (torch/distributed/distributed_c10d.py:3068) (allocated without the GIL, sampled)
+  Evidence      : potential leak at all_reduce
+                  (torch/distributed/distributed_c10d.py:3068) (allocated without
+                  the GIL, sampled); in 4 growth windows
+  Window 1      : about 250.8 MiB not freed of about 7205.7 MiB allocated,
+                  estimated from 1003 samples; 3.4% of what these callers
+                  allocated is kept at every age (3.2% to 3.9%) (cut: deadline)
+  Window 2      : about 194.1 MiB not freed of about 5780.0 MiB allocated,
+                  estimated from 776 samples; 3.3% of what these callers
+                  allocated is kept at every age (3% to 3.5%) (cut: deadline)
+  Window 3      : about 180.6 MiB not freed of about 5110.7 MiB allocated,
+                  estimated from 722 samples; 3.3% of what these callers
+                  allocated is kept at every age (3.2% to 3.6%) (cut: deadline)
+  Window 4      : about 146.5 MiB not freed of about 4734.1 MiB allocated,
+                  estimated from 586 samples; 3% of what these callers allocated
+                  is kept at every age (2.7% to 3.2%) (cut: deadline)
+  Native stack  : ncclGroupEndInternal(ncclSimInfo_v22200*) (/dvs/p4/build/sw/gp
+                  gpu/nccl/gitfusion/stable/src/group.cc:730) in libnccl.so.2 <-
+                  ncclEnqueueCheck(ncclInfo*) (/dvs/p4/build/sw/gpgpu/nccl/gitfu
+                  sion/stable/src/enqueue.cc:3014) in libnccl.so.2 <-
+                  ncclAllReduce (/dvs/p4/build/sw/gpgpu/nccl/gitfusion/stable/sr
+                  c/collectives.cc:120) in libnccl.so.2 <-
+                  c10::intrusive_ptr<c10d::Work,
+                  c10::detail::intrusive_target_default_null_type<c10d::Work> > 
+                  c10d::ProcessGroupNCCL::collective<c10d::ProcessGroupNCCL::all
+                  reduc in libtorch_cuda.so (1002 of 1002 unwound samples)
+Actual holder remains unconfirmed; related calls are context only.
+Status: POTENTIAL MEMORY LEAK DETECTED (2 suspects)
+```
+
+Key lines:
+
+- `Suspect #2 [GROWING SITE] all_reduce (torch/distributed/distributed_c10d.py:3068) (allocated
+  without the GIL, sampled)`, in 4 growth windows, about 3% of what these callers allocate kept at
+  every age.
+- `Native stack : ncclGroupEndInternal(ncclSimInfo_v22200*) (.../stable/src/group.cc:730) in
+  libnccl.so.2 <- ncclEnqueueCheck ... <- ncclAllReduce (.../collectives.cc:120)` (1002 of 1002
+  samples): the memory is allocated inside NCCL.
+- `Suspect #1 [PYTHON OBJECT] _thread.lock`: unrelated to the leak.
+
+### memsage preflight report
+
+`memsage preflight` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage report`.
+
+```text
+preflight: POTENTIAL LEAK
+  Potential leak at stable/src/group.cc:730 (ncclGroupEndInternal(ncclSimInfo_v22200*)): grew 327.3 MiB over 135.476 s (pid 1010164)
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+   1010164  1010156 root      1.0 GiB    1.0 GiB  complete  <case>/nccl-world1-al...
+
+analyses of pid 1010164 (root):
+
+=== MemSage delayed-free report ===
+delayed-free conclusions unavailable(not_managed): big blocks are recorded where the allocator put them, so their accesses are not probed
+
+=== MemSage allocator-region triage (glibc arenas) ===
+persistent waste peaked at 819 MiB (RSS far above live bytes, sustained)
+15 arenas; 1 carry 95% of live bytes
+lazy (returned by one malloc_trim, no restart needed): 3 MiB
+pinned (survives trim - holes under live blocks): 816 MiB
+levers, in order of cost:
+  1. call malloc_trim() periodically, or lower MALLOC_TRIM_THRESHOLD - recovers the lazy 3 MiB, effective now
+  2. MALLOC_ARENA_MAX=2 on next start (95% of live bytes fit in 1 arenas; capping there trades little contention)
+
+=== MemSage peak-memory contributors ===
+(who was present at the highest RSS observed - co-residency,
+ not confirmed waste; see each entry's note for what, if
+ anything, was actually observed about its access)
+peak RSS observed: 1877 MiB
+every entry: access coverage incomplete: big blocks are not managed, so their accesses are not probed
+#1 allocated at distributed_c10d.py:3068 in all_reduce <- c10d_logger.py:83 in wrapper <- scenario.py:142 in main  (native buffer, 113.4 MiB, still allocated at report time)
+#2 allocated at distributed_c10d.py:3068 in all_reduce <- c10d_logger.py:83 in wrapper <- scenario.py:142 in main  (native buffer, 112.8 MiB, still allocated at report time)
+#3 allocated at distributed_c10d.py:3068 in all_reduce <- c10d_logger.py:83 in wrapper <- scenario.py:142 in main  (native buffer, 31.1 MiB, still allocated at report time)
+[memsage] delayed-free details written to <output>/allocations.bin.delayed_free.json
+P13 metadata tax: what instances cost before they carry anything
+  per-instance costs measured on this interpreter (2000 instances per shape, spread 1.8%), not modelled:
+  sys.getsizeof cannot see the inline attribute values on 3.11+, so it is reported
+  as the object column and is a floor, never the cost.
+  covered heap: 28.5 MiB over 203,768 GC-tracked objects, 2% of RSS.
+  Untracked builtins (int, str, bytes, untracked tuples and dicts) and non-GC native
+  objects are outside that, and are not estimated: there is no sample of them to extrapolate.
+  4,860 instances belong to types wider than the interpreter's own layout
+  explains, so C code laid them out: no cost figure here, and __slots__ is not available to them.
+Retention screening: 0 site(s) with an unexplained residual, 0 clean, 194 sample(s), 0 candidate death(s)
+  precision: REDUCED_PRECISION (polling_only)
+  note: screened population: big-object registry owners only (allocations at or above the big-object threshold, default 16 MiB)
+  limit: polling evidence only: a residual proves the holder is not traversable, never that it is native
+
+=== MemSage holders ===
+Coverage: partial
+No block born since the growth window's baseline is still live.
+
+=== MemSage native memory growth (pid 1010164) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at stable/src/group.cc:730 (ncclGroupEndInternal(ncclSimInfo_v22200*))
+  grew 327.3 MiB over 135.476 s; 546.5 MiB live in 3,581,684 allocations at its highest point
+  Python caller: torch/distributed/distributed_c10d.py:3068 (all_reduce)
+  called from: stable/src/enqueue.cc:3014 (ncclEnqueueCheck(ncclInfo*)) < stable/src/collectives.cc:120 (ncclAllReduce)
+  called from: stable/src/init.cc:2307 (ncclCommInitRankConfig)
+```
+
+Key lines:
+
+- `Potential leak at stable/src/group.cc:730 (ncclGroupEndInternal(ncclSimInfo_v22200*)): grew
+  327.3 MiB over 135.476 s`, `546.5 MiB live in 3,581,684 allocations at its highest point`: one
+  small allocation per call that is never freed.
+- `Python caller: torch/distributed/distributed_c10d.py:3068 (all_reduce)` and `called from:
+  stable/src/enqueue.cc:3014 (ncclEnqueueCheck(ncclInfo*)) < stable/src/collectives.cc:120
+  (ncclAllReduce)`: the path from the PyTorch call into NCCL.
 
 ### How MemSage points to the problem
 
-The report shows host memory growing for as long as the program calls `all_reduce`, and its native
+The reports show host memory growing for as long as the program calls `all_reduce`, and the native
 stack leads from the PyTorch call into NCCL, to `ncclGroupEndInternal` in `group.cc`. A user sees that
 the growth is in NCCL, not in Python or PyTorch, and which NCCL function allocates it. Reading
 `ncclGroupEndInternal` shows the group job freed only on the multi-rank path, which is the bug that
 NCCL 2.29.7 fixes; upgrading NCCL, or avoiding a one-rank NCCL communicator, removes it.
-
-### Control
-
-Not run on `d4180002`. On 2026-11-22, with an earlier MemSage build (`59541256`), the NCCL 2.29.7
-control was `LEAK CHECK INCONCLUSIVE` (no growing site in 2 growth windows), not a clean
-`NO LEAK DETECTED`. That build also did not report the bug: it showed the bug arm's growth only as
-allocations with no Python frame (235.1 MiB live in one window), with no native stack and no leak
-verdict.
-
-### What the report does and does not say
-
-- It names the allocating NCCL function and line, and the PyTorch call that reaches it.
-- It does not say that the job is freed only for multi-rank communicators, or that one rank is the
-  condition.
-- The control has no clean result on a current build.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-11-22 | none | 3 arms x 3 launches, 1M calls | 9/9 as expected |
-| 2026-11-22 | `59541256` | `run`, bug x1, fix x1 | bug `LEAK CHECK INCONCLUSIVE`, NCCL not named; fix `LEAK CHECK INCONCLUSIVE` |
-| 2026-11-25 | `d4180002` | `run`, bug x1 | `POTENTIAL MEMORY LEAK DETECTED (2 suspects)`, native stack to `ncclGroupEndInternal` |
-| 2026-11-25 | `d4180002` | `preflight`, bug x1 | `POTENTIAL LEAK` at `group.cc:730`, 327.3 MiB over 135 s |

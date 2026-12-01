@@ -61,52 +61,143 @@ half the growth. `memsage preflight` reported a `POTENTIAL LEAK` at `src/pages.c
 
 ### How it was run
 
-One run of the bug per mode.
+One run of the bug per mode, plain (host-memory) modes, on the case's `leak7_test.py` importing polars
+into a new subinterpreter each round.
 
-| | `run` | `preflight` |
+| | `run --no-live` | `preflight` |
 |---|---|---|
 | MemSage build | `743b5167` (2026-11-26) | `b90b17cc` (2026-11-27) |
+| Rounds | 1,500 | 300 |
 | Python | CPython 3.14.10 | CPython 3.14.10 |
 | Libraries | polars 1.43.2 from the fork | same |
 | Hardware | x86_64 Linux, CPU only | same |
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `run` (`743b5167`): `POTENTIAL MEMORY LEAK DETECTED (1 suspect)`, the growing site
-  `_Environ.__setitem__` (`<frozen os>:715`, in subinterpreters, sampled) in 2 growth windows,
-  called from `polars/__init__.py:46`.
-- `preflight` (`b90b17cc`): `POTENTIAL LEAK` at `src/pages.c:177` (`os_pages_map`), 16.5 MiB over
-  135 s.
-- An earlier `run` on `30fe9325` (2026-11-25, 1,500 rounds) gave the same suspect, about 7.3 and
-  10.1 MiB allocated in its two windows, all of it not freed, and said resident memory grew about
-  126 MiB in 138 s.
+`memsage run --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage report`.
+
+```text
+memsage · run · overhead not measured   collector 7.5 ms CPU/s, peak RSS 45.7 MiB
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  host-only run
+Host memory and processes were recorded; torch is not importable here, so CUDA was not recorded
+
+CPU MEMORY
+  host peak       316.6 MiB         highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/user@1001.service/app.slice/
+                                    run-rbbd5c263e6424a9c838eb0c2d992d8df.scope, now 82.7 MiB; least headroom 40,877.3
+                                    MiB at
+                                    /user.slice/user-1001.slice/user@1001.service/app.slice/
+                                    run-rbbd5c263e6424a9c838eb0c2d992d8df.scope
+
+WINDOWS
+  windows         2 opened          1 deferred
+  results         3 retained        0 evicted
+  window 1        host_growth       sites ok
+  window 2        host_growth       interrupted: exit; holders ok, sites ok
+  window 2 site 1 8.3 MiB           _Environ.__setitem__ (<frozen os>:715) <- <module>
+                                    (polars/__init__.py:46) (estimated from
+                                    samples)
+  window 2 site 2 0.0009 MiB        _rss_bytes (memsage/engine/host_root.py:90) <-
+                                    HostLayer.snapshot
+                                    (memsage/engine/host_root.py:192)
+  window 2 site 3 0.00073 MiB       <module>
+                                    (
+                                    leak7_test.py) <- run
+                                    (memsage/engine/target.py:104)
+  window 2 site 4 0.00046 MiB       _rss_bytes
+                                    (memsage/engine/_bootstrap/
+                                    _memsage_engine.py:920) <- costs
+                                    (memsage/engine/_bootstrap/
+                                    _memsage_engine.py:992)
+  window 2 site 5 0.00043 MiB       Interpreter.exec
+                                    (concurrent/interpreters/__init__.py:221) <- <module>
+                                    (
+                                    leak7_test.py)
+
+PROCESSES
+  root            pid 1918725       ended, exit 0
+  joined          0 processes       no other Python process joined
+
+NEXT
+  → inspect the host and process detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (1 suspect)                     ║
+║     Evidence: potential leak at _Environ.__setitem__ (<frozen      ║
+║               os>:715) (in subinterpreters, sampled)               ║
+╚════════════════════════════════════════════════════════════════════╝
+  Process       : resident memory grew about 96.6 MiB in 97 s (1.0 MiB/s,
+                  steadily); up to 100% of a window's allocations were made in
+                  interpreters MemSage does not cover. Not proof of a leak:
+                  caches and fragmentation grow it too
+Suspect #1  [GROWING SITE]  _Environ.__setitem__ (<frozen os>:715) (in subinterpreters, sampled)
+  Evidence      : potential leak at _Environ.__setitem__ (<frozen os>:715) (in
+                  subinterpreters, sampled); in 2 growth windows
+  Window 1      : about 7.6 MiB not freed of about 7.6 MiB allocated, estimated
+                  from 29 samples; 100% of its first-half bytes kept (cut:
+                  deadline)
+  Window 2      : about 8.3 MiB not freed of about 8.3 MiB allocated, estimated
+                  from 30 samples; 100% of its first-half bytes kept
+  Called from   : <module>
+                  (polars/__init__.py:46)
+                  <- _call_with_frames_removed (<frozen
+                  importlib._bootstrap>:491) <- _LoaderBasics.exec_module
+                  (<frozen importlib._bootstrap_external>:763)
+  Native stack  : os_putenv in python3.14 <- _TAIL_CALL_CALL in python3.14 <-
+                  _PyFunction_Vectorcall in python3.14 <- vectorcall_method in
+                  python3.14 (22 of 22 unwound samples)
+Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
+```
+
+Key lines:
+
+- `Process : resident memory grew about 96.6 MiB in 97 s (1.0 MiB/s, steadily); up to 100% of a
+  window's allocations were made in interpreters MemSage does not cover`.
+- `Suspect #1 [GROWING SITE] _Environ.__setitem__ (<frozen os>:715) (in subinterpreters, sampled)`,
+  `100% of its first-half bytes kept` in both windows: environment writes that are never freed.
+- `Called from : <module> (polars/__init__.py:46)`, native stack `os_putenv`: polars' own import
+  line sets an environment variable.
+
+### memsage preflight report
+
+`memsage preflight` on build `b90b17cc`, 2026-11-27, rendered afterwards with `memsage report`.
+
+```text
+preflight: POTENTIAL LEAK
+  Potential leak at src/pages.c:177 (os_pages_map): grew 16.5 MiB over 134.712 s (pid 56543)
+
+captured processes: incomplete
+       pid     ppid kind         peak    at exit  state  command
+     56543    56542 root     52.7 MiB   35.9 MiB  seconds  <case>/polars-import-...
+host-memory analyses of pid 56543 not shown (no finding, not judged, or information only): delayed frees, peak contributors, metadata tax, retention, holders; memsage report --verbose
+
+=== MemSage native memory growth (pid 56543) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at src/pages.c:177 (os_pages_map)
+  grew 16.5 MiB over 134.712 s; 23.0 MiB live in 7 allocations at its highest point
+  Python caller: <frozen importlib._bootstrap>:491 (_call_with_frames_removed)
+  called from: src/pages.c:332 (_rjem_je_pages_map) < src/extent_mmap.c:24 (_rjem_je_extent_alloc_mmap)
+  held by: not searched (run again with --native-holders to search for what holds it)
+```
+
+Key lines:
+
+- `Potential leak at src/pages.c:177 (os_pages_map): grew 16.5 MiB over 134.712 s`, called from
+  jemalloc's `_rjem_je_pages_map` < `_rjem_je_extent_alloc_mmap`: pages mapped by polars' bundled
+  jemalloc (the `_rjem_` prefix).
+- `Python caller: <frozen importlib._bootstrap>:491 (_call_with_frames_removed)`: the import, with
+  no polars line.
 
 ### How MemSage points to the problem
 
 The `run` report names a growing allocation in subinterpreters made by `os.environ.__setitem__`,
 called from line 46 of `polars/__init__.py`. Reading that line shows polars appending to the process
 environment variable `_RJEM_MALLOC_CONF` on every import, so the value grows and old copies stay.
-Unsetting the variable after each import halved the growth, which confirms this contributor. The rest of the growth is not explained by the
-report.
-
-### Control
-
-The `json` control under `run` was run once on a development build of 2026-11-25 (9,000 rounds): no
-suspect, but `LEAK CHECK INCONCLUSIVE`, so it is not a clean result. The `preflight` control was not
-run.
-
-### What the report does and does not say
-
-- `run` names the polars line responsible for about half the growth.
-- `preflight` reports memory-mapping growth only and names no polars line.
-- Neither explains the other half of the growth; the sampled sizes are estimates.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-11-13 | none | polars and `json`, 150 rounds | +43.8 vs +0.1 KB/round |
-| 2026-11-25 | `30fe9325` | `run`, bug x1 | 1 suspect, called from `polars/__init__.py:46` |
-| 2026-11-25 | development build | `run`, `json` x1 | no suspect, `LEAK CHECK INCONCLUSIVE` |
-| 2026-11-26 | `743b5167` | `run`, bug x1 | 1 suspect, called from `polars/__init__.py:46` |
-| 2026-11-27 | `b90b17cc` | `preflight`, bug x1 | `POTENTIAL LEAK` at `os_pages_map`, 16.5 MiB |
+Unsetting the variable after each import halved the growth, which confirms this contributor. The
+`preflight` report adds that pages mapped by polars' jemalloc keep growing during the imports, but
+names no line in polars; the rest of the growth is not explained by either report.

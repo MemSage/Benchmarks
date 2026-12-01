@@ -68,13 +68,13 @@ Without MemSage, identical in every launch:
 ### Verdict
 
 **Reported.** `memsage run --torch` reported all 8 OOMs, one per failed request, as the workload
-makes them. For the last one it reported "fitting freed block not reused: supported": a 1,024.0 MiB
+makes them. For the last one it reported "fitting freed block not reused supported": a 1,024.0 MiB
 block freed on the request's stream and pool, not reused. The peak, 1,228.0 MiB, is in setup at
 step 1, outside the training step, all of it at the request's line.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
@@ -84,49 +84,99 @@ step 1, outside the training step, all of it at the request's line.
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-10): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
+`memsage run --torch` on the bug program, one launch, 2026-11-25, MemSage build `30fe9325`. The
+text below is `memsage report` on that capture.
 
-2026-11-25:
+```text
+memsage · torch · overhead not measured   collector 13.8 ms CPU/s, peak RSS 78.7 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
+No sustained CUDA growth over steps 3-8
 
-- 8 CUDA OOMs, one per failed request; the program survived them and exited 0.
-- For the last OOM: "fitting freed block not reused: supported", a 1,024.0 MiB block freed on the
-  request's stream and pool, not reused.
-- GPU peak 1,228.0 MiB, in setup at step 1, all of it at the request's line,
-  `run.<locals>.alloc:42`.
+IMPACT
+  CUDA OOM        8                 observed 8 times; last recorded: request 1,024.0 MiB, free 30,479.9 MiB, device 0,
+                                    after step 8; the target continued and exited 0
 
-2026-11-10 (earlier build), consistent in 3/3 launches: 8 OOMs in MemSage's OOM observer and 8 in the
-allocator's own counter; the OOM request 1,024.0 MiB; 164.2 MiB live at the OOM; right after the OOM
-1,230.0 MiB reserved with 1,166.0 MiB cached free. On that build the `OOM causes` verdict was
-`incomplete` and the report read `pending free 0 MiB` at the OOM.
+CPU MEMORY
+  host peak       1,480.8 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        1,228.0 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
+                                    maximum
+  allocator peak  1,228.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   1,230.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  1,189.0 MiB       tracked requested bytes; step 1 in backward; steady 1,189.5 MiB in backward (steps
+                                    2-3), -0.5 MiB; startup 1,189.0 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen); the highest tracked peak was in setup at step 1,
+                                    1,228.0 MiB, outside the training step
+  cuda:0 allocator at peak
+                  1,230.0 MiB       reserved; read at the boundary after step 1; allocated 1,188.5 MiB, active 1,188.5
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 41.5 MiB:
+                                    41.5 MiB in split blocks, 0 MiB other; outside the PyTorch allocator ~394.0 MiB
+                                    (target-process NVML, sampled 0.0 s later)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  1,228.0 MiB       tracked requested bytes, not in the step peaks; setup 1,228.0 MiB (until the first
+                                    training signal; includes step 1's forward)
+    TEMPORARY     1,228.0 MiB       100% of setup's peak
+    call site     1,228.0 MiB       run.<locals>.alloc:42 <- run:46 <- run:71; TEMPORARY; 100% of setup's peak; from
+                                    step 1's startup record (setup's peak)
+  GPU peak baseline
+                  built             built at step 2: 17 entries in 2 sequences (matched by order); step 1 -> 2 match
+                                    confidence 100.0%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+  batches before the OOM
+                  unavailable       last fetched: unknown (no batch from a DataLoader was seen)
+  cuda:0 OOM request
+                  1,024.0 MiB       step 9, forward, stream 0; segment request 1,024.0 MiB
+  live at the OOM 164.2 MiB         tracked requested bytes, a lower bound; device free 30,479.9 MiB; pending free 0 MiB
+                                    (observed since attach)
+  OOM causes      supported         over the limit unavailable (allowed limit not verified for this torch); larger than
+                                    steady not established (live 164.2 MiB, 0.138x the steady forward peak 1,188.8 MiB);
+                                    retained growth not supported (retained 0 MiB vs 1,024.2 MiB in the baseline's
+                                    forward, threshold +119.0 MiB); fitting freed block not reused supported (1 free(s)
+                                    of the request's stream and pool since the thread's last allocation, 1,024.0 MiB;
+                                    largest 1,024.0 MiB, request 1,024.0 MiB: the allocator had a fitting freed block
+                                    and did not reuse it)
+  allocator after the OOM
+                  1,230.0 MiB       reserved, read when the OOM was drained (context only: unwinding may already have
+                                    freed memory); active 64.0 MiB, cached free 1,166.0 MiB (split 1,164.0 MiB)
+  events before the OOM
+                  190               the device's last allocator events; largest allocation 1,228.0 MiB in forward
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+```
+
+Key lines:
+
+- `CUDA OOM 8 observed 8 times; last recorded: request 1,024.0 MiB, free 30,479.9 MiB ...; the target
+  continued and exited 0`: eight survived OOMs with almost the whole device free.
+- `OOM causes supported ... fitting freed block not reused supported (1 free(s) of the request's stream
+  and pool ..., 1,024.0 MiB ...: the allocator had a fitting freed block and did not reuse it)`: the
+  cause is in the caching allocator's reuse path, not in the model's size.
+- `retained growth not supported` and `larger than steady not established`: the other causes are
+  ruled out or not shown.
+- `call site 1,228.0 MiB run.<locals>.alloc:42 ...; 100% of setup's peak`: the peak is the request's
+  own line, in setup.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The report shows eight OOMs that the program survived, each for 1 GiB, and states that a fitting 1,024.0 MiB block freed on the same stream and pool was not reused. An OOM with a fitting free block in the pool points away from the model and at the caching allocator's reuse path. A user who then looks at how that block was freed (with `record_stream`) finds the pending event, and synchronizing the side stream before the request, or the upstream allocator fix, removes the OOMs.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-10 record the control (side stream synchronized first) had
-0 OOMs in both counts and a peak equal to its workload's, 1,228.0 MiB, 3/3 launches.
-
-### What the report does and does not say
-
-- It counts every OOM exactly, names the 1 GiB request and, on the newer build, states that a fitting
-  freed block on the same stream and pool was not reused, which points at the allocator, not the model.
-- As recorded, it does not mention `record_stream`, the side stream or the event wait that made the
-  free pending.
-- Because the process is capped by a memory fraction, it cannot check the per-process limit, and it
-  reports a large device-free figure at the OOM (30,563.8 MiB on the earlier build).
-- The OOM is reported as "step 9" on the earlier build, one past the last optimizer step, because the
-  request follows step 8's `optimizer.step()`.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | 8 OOMs; fitting freed block not reused: supported |
-| 2026-11-10 | no MemSage, bug and control | 3 + 3 | 6/6 reproduced, identical bytes and OOM counts |
-| 2026-11-10 | `memsage run --torch`, bug | 3 | 8 of 8 OOMs recorded, 3/3, capture complete |
-| 2026-11-10 | `memsage run --torch`, control | 3 | 0 OOMs recorded, 3/3, capture complete |
+The report shows eight OOMs that the program survived, each for 1 GiB, and states that a fitting
+1,024.0 MiB block freed on the same stream and pool was not reused. An OOM with a fitting free block in
+the pool points away from the model and at the caching allocator's reuse path. A user who then looks
+at how that block was freed (with `record_stream`) finds the pending event, and synchronizing the side
+stream before the request, or the upstream allocator fix, removes the OOMs.

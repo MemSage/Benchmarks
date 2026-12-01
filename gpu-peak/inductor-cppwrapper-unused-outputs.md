@@ -65,14 +65,15 @@ The difference is 3,758,096,384 B, exactly seven 536,870,912 B `indices` buffers
 ### Verdict
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 6,208.1 MiB, in forward. With a
-MemSage development change to GPU site attribution (2026-11-25, later merged), it attributed the
-memory to the compiled call, `compiled call ← Net.forward:60`; the eight `topk` calls are one site.
+MemSage development change to GPU site attribution (2026-11-25, later merged), it attributed 5,920.0
+MiB (95%) to the compiled call, `compiled call ← Net.forward:60`; the eight `topk` calls are one site.
 Without that change, the same build named the line after the `topk` loop, which is wrong. It gives no
-warning that the peak is too high; the excess shows by comparison with the Python wrapper.
+warning that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25, with the development change; and one
+launch the same day on the same build without it.
 
 | | |
 |---|---|
@@ -82,44 +83,89 @@ warning that the peak is too high; the excess shows by comparison with the Pytho
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-10): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
+`memsage run --torch` on the bug program, 2026-11-25, MemSage build `30fe9325` with the site-attribution
+change. The text below is the report `memsage run` printed at the end of the launch.
 
-- GPU peak 6,208.1 MiB, exact, in forward (step 2).
-- With the development change: the memory at the peak attributed to `compiled call ← Net.forward:60`,
-  the compiled function; the eight `topk` calls are one site.
-- On `30fe9325` without the change (and on `95c86a8d`): 5,920.0 MiB (95%) named `forward:64`, the
-  `self.head(...)` line after the `topk` loop, which is not where the memory is allocated.
-- Memory left after each step is flat; no growth.
+```text
+memsage · torch · overhead not measured   collector 15.0 ms CPU/s, peak RSS 78.8 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
+No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       1,758.0 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 31,175.4 MiB
+                                    used
+
+GPU MEMORY
+  GPU peak        6,208.1 MiB       highest allocated bytes observed during recorded step 2; includes the in-step
+                                    maximum
+  allocator peak  6,208.1 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   6,692.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  6,208.1 MiB       tracked requested bytes; step 2 in forward; steady 6,208.1 MiB in forward (steps
+                                    2-3), 0 MiB; startup 6,144.0 MiB before the first backward; batches during step 2
+                                    unknown (no batch from a DataLoader was seen); usage layer unavailable (baseline not
+                                    yet active)
+    TEMPORARY     5,632.0 MiB       91% of the peak
+    ACTIVATION    288.0 MiB         5% of the peak
+    INPUT         256.0 MiB         4% of the peak
+    call site     5,920.0 MiB       compiled call ← run.<locals>.Net.forward:60 <- run:74 <- run:71; TEMPORARY 5,632.0
+                                    MiB + ACTIVATION 288.0 MiB; 95% of the peak; from B's peak, built from step 2
+    call site     256.0 MiB         run:73 <- run:71 <- main:115; INPUT; 4% of the peak
+  cuda:0 allocator at peak
+                  6,692.0 MiB       reserved; read at the boundary after step 2; allocated 320.1 MiB, active 320.1 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 6,371.9 MiB:
+                                    193.9 MiB in split blocks, 6,178.0 MiB other; outside the PyTorch allocator ~326.0
+                                    MiB (target-process NVML, sampled 0.1 s later)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  256.0 MiB         tracked requested bytes, not in the step peaks; setup 256.0 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 6,144.0 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 658 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 38.9%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch workload.py <same arguments>
+```
+
+On the same build without the change (launch of 2026-11-25, `memsage report` on its capture), the
+report gave the same peak, phase and categories, and added a host-memory section
+(`NO LEAK DETECTED (host memory)`); its call-site line read:
+
+```text
+    call site     5,920.0 MiB       forward:64 <- run.<locals>.Net.forward:60 <- run:74; TEMPORARY 5,632.0 MiB +
+                                    ACTIVATION 288.0 MiB; 95% of the peak; from B's peak, built from step 2
+```
+
+Key lines:
+
+- `GPU peak 6,208.1 MiB` and `step 2 in forward`: the exact peak, in forward, not backward.
+- `TEMPORARY 5,632.0 MiB 91% of the peak`: the peak is transient memory inside the forward.
+- `call site 5,920.0 MiB compiled call ← run.<locals>.Net.forward:60 ...; 95% of the peak`: the memory
+  is held inside one compiled call; the eight `topk` calls are not told apart.
+- Without the change, the same 5,920.0 MiB is put at `forward:64`, the `self.head(...)` line after the
+  `topk` loop, which is not where it is allocated.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The report shows a forward peak almost entirely held inside one compiled call, 3.5 GiB more than the
-same graph needs with the Python wrapper. Memory held by the compiled call rather than by any tensor
-the model returns points at buffers kept alive by the generated wrapper; comparing `cpp_wrapper` on
-and off isolates the C++ wrapper, and the size (multiples of 512 MiB) matches the unused `topk`
-indices. Using the Python wrapper, or not producing the unused outputs, avoids it.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-10 record the Python-wrapper control's peak equalled its
-workload's, 2,624.1 MiB, also in forward of step 2, with its largest site at the `topk` line
-(2,304.0 MiB, 88%), 3/3 launches.
-
-### What the report does and does not say
-
-- It gives the exact peak in forward and, with the development change, the compiled call as its site.
-- It does not say that the memory is dead `topk` outputs or that the C++ wrapper keeps them; the
-  verdict is about growth (`NO SUSTAINED GROWTH`) and names no finding.
-- The correct site depends on a change not in `30fe9325` itself; the merged build was not rerun.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in forward; site the compiled call with the development change, `forward:64` (wrong) without it |
-| 2026-11-10 | no MemSage, bug and control | 3 + 3 | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `memsage run --torch`, bug | 3 | exact peak in forward 3/3, capture complete |
-| 2026-11-10 | `memsage run --torch`, control | 3 | exact peak in forward 3/3, capture complete |
+The report shows a forward peak almost entirely held inside one compiled call. Memory held by the
+compiled call rather than by any tensor the model returns points at buffers kept alive by the
+generated wrapper; comparing `cpp_wrapper` on and off isolates the C++ wrapper, and the size
+(multiples of 512 MiB) matches the unused `topk` indices. Using the Python wrapper, or not producing
+the unused outputs, avoids it.

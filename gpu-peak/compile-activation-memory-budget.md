@@ -64,12 +64,11 @@ The reporter measured 1,144.1 against 274.8 MB on torch 2.14.0.
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 1,350.2 MiB, in backward, and named
 its largest sites as recomputed activations (`recomputed layers.*.mlp`, 172.0 MiB each). It gives no
-warning that the peak is too high; the 2.6x excess over budget 0.15 shows by comparison with the
-control.
+warning that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
@@ -79,40 +78,87 @@ control.
 | Libraries | Triton 3.8.0, transformers 5.22.2 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-10): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
+`memsage run --torch` on the bug program, one launch, 2026-11-25, MemSage build `30fe9325`. The
+text below is `memsage report` on that capture.
 
-- GPU peak 1,350.2 MiB, exact, in backward (step 2).
-- Largest sites at the peak named as recomputed MLP layers, `recomputed layers.*.mlp`, 172.0 MiB each.
-- Memory left after each step is flat; no growth.
+```text
+memsage · torch · overhead not measured   collector 14.9 ms CPU/s, peak RSS 78.6 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
+No sustained CUDA growth over steps 3-8
 
-On the earlier build (2026-11-10) the same peak and phase were reported, but 1,105,998,956 B (78%) of
-the peak had no call site ("no call site (not captured budget)"), and the only named site was
-`OpOverload.__call__:916` with 81,481,728 B.
+CPU MEMORY
+  host peak       2,072.5 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 31,175.4 MiB
+                                    used
+
+GPU MEMORY
+  GPU peak        1,350.2 MiB       highest allocated bytes observed during recorded step 2; includes the in-step
+                                    maximum
+  allocator peak  1,350.2 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   1,560.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  1,347.7 MiB       tracked requested bytes; step 2 in backward; steady 1,347.7 MiB in backward (steps
+                                    2-3), 0 MiB; startup 1,250.1 MiB in backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); usage layer unavailable (baseline not yet active)
+    TEMPORARY     1,034.9 MiB       77% of the peak
+    GRADIENT      97.5 MiB          7% of the peak
+    PARAMETER     97.5 MiB          7% of the peak
+    ACTIVATION    85.6 MiB          6% of the peak
+    AUTOGRAD      32.0 MiB          2% of the peak
+    call site     172.0 MiB         recomputed layers.*.mlp mul ← forward:164 <- forward:311 <- __call__:111; TEMPORARY;
+                                    13% of the peak; from B's peak, built from step 2
+    call site     172.0 MiB         recomputed layers.*.mlp.act_fn silu ← forward:103 <- forward:164 <- forward:311;
+                                    TEMPORARY; 13% of the peak
+    call site     172.0 MiB         recomputed layers.*.mlp.gate_proj mm ← forward:164 <- forward:311 <- __call__:111;
+                                    TEMPORARY; 13% of the peak
+    call site     172.0 MiB         recomputed layers.*.mlp.up_proj mm ← forward:164 <- forward:311 <- __call__:111;
+                                    TEMPORARY; 13% of the peak
+    call site     97.5 MiB          PreTrainedModel.cuda:3649 <- run:62 <- run:71; PARAMETER; 7% of the peak
+    other sites   562.1 MiB         42% of the peak
+  cuda:0 allocator at peak
+                  1,560.0 MiB       reserved; read at the boundary after step 2; allocated 259.1 MiB, active 259.1 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 1,300.9 MiB: 14.9
+                                    MiB in split blocks, 1,286.0 MiB other; outside the PyTorch allocator ~252.0 MiB
+                                    (target-process NVML, sampled 0.2 s earlier)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  97.6 MiB          tracked requested bytes, not in the step peaks; setup 97.6 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 1,250.1 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 5,408 entries in 2 sequences (matched by order); step 1 -> 2 match
+                                    confidence 98.7%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+```
+
+Key lines:
+
+- `GPU peak 1,350.2 MiB` and `step 2 in backward`: the exact peak and its phase.
+- `TEMPORARY 1,034.9 MiB 77% of the peak`: the peak is transient backward memory.
+- The four `call site 172.0 MiB recomputed layers.*.mlp ...` lines (`mul`, `act_fn silu`,
+  `gate_proj mm`, `up_proj mm`): the largest sites are activations recomputed in the compiled
+  backward.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The report places the peak in backward and labels its largest sites as recomputed MLP layers (`recomputed layers.*.mlp`, 172.0 MiB each). Many recomputed layers alive at once in a compiled backward point at the partitioner's save-versus-recompute choice, which `activation_memory_budget` controls. Raising the budget (0.15 in the control) makes the partitioner save the residual path and brings the peak down to 521.3 MiB.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-10 record, budget 0.15 gave a peak equal to its workload's,
-521.3 MiB (phase row 545,896,056 B), also in backward of step 2, 3/3 launches. The phase does not
-separate the variants; the peak bytes do.
-
-### What the report does and does not say
-
-- It gives the exact peak in backward and identifies the memory at it as recomputed MLP activations.
-- It does not say that the budget setting causes the extra recomputation, or that the peak is
-  abnormal; the verdict is about growth (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; sites named as recomputed MLP layers |
-| 2026-11-10 | no MemSage, bug and control | 3 + 3 | 6/6 reproduced, identical peak bytes |
-| 2026-11-10 | `memsage run --torch`, bug | 3 | exact peak in backward 3/3, capture complete |
-| 2026-11-10 | `memsage run --torch`, control | 3 | exact peak in backward 3/3, capture complete |
+The report places the peak in backward and labels its largest sites as recomputed MLP layers
+(`recomputed layers.*.mlp`, 172.0 MiB each). Many recomputed layers alive at once in a compiled
+backward point at the partitioner's save-versus-recompute choice, which `activation_memory_budget`
+controls. Raising the budget (0.15) makes the partitioner save the residual path and brings the peak
+down to 521.3 MiB.

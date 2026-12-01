@@ -86,17 +86,17 @@ The model-visible messages and the ATIF steps are the same in both arms. Extrapo
 **Reported.** `memsage preflight`, run over a job of three post-runs in one process (as a Harbor job
 runs its trials' post-runs), gives `POTENTIAL PEAK` at Harbor's `convert_and_save_trajectory` read
 (`mini_swe_agent.py:447`, 542.2 MiB in 2 blocks) and at `json.loads` (256.0 MiB), with allocations
-that track the input; the fixed control passes with no findings. `memsage run` on a single post-run
-names the same Harbor sites in its big-allocation rows, also when the post-run is killed under a
-memory cap, without giving a verdict on it.
+that track the input. `memsage run` on a single post-run names the same Harbor sites as the peak's big
+blocks, without giving a verdict on it.
 
 ### How it was run
 
 - `memsage preflight --seconds 900 --command` over the post-runs of the 16, 64 and 256 MiB trajectories
-  in one process per arm, 2026-11-29; first on a development build with the preflight change before it
-  merged, then repeated with the merged code. The figures below are from the merged-code run.
-- `memsage run --no-live --command` of one 256 MiB post-run per arm, plus the bug inside the 512 MiB
-  cap, 2026-11-28, on a MemSage development build before its merge.
+  in one process, bug arm, 2026-11-29, on MemSage build `3595f207` with the merged Python files of
+  `037a328f`. An earlier launch the same day, with the change before it merged, gave the same two
+  findings.
+- `memsage run --no-live --command` of one 256 MiB post-run, bug arm, 2026-11-28, on MemSage build
+  `ea27d0a7`, a development build before its merge. Report read with `memsage report --json`.
 
 | | |
 |---|---|
@@ -105,60 +105,173 @@ memory cap, without giving a verdict on it.
 | Application | Harbor 0.22.0, mini-swe-agent 2.4.6 |
 | Hardware | CPU only, Linux x86_64 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`preflight` over the job (3 post-runs; capture closed, peak 798.5 MiB):
+MemSage build `ea27d0a7`, 2026-11-28, `memsage run --no-live --command` of one 256 MiB post-run (bug
+arm). Only the JSON report was kept; its relevant parts, from `memsage report --json`:
+
+```json
+{
+  "command": "run",
+  "status": "not_evaluated",
+  "badge": "NO VERDICT",
+  "qualifier": "host-only run",
+  "finding": "Peak: pid 225798 reached 851.7 MiB sampled, 798.2 MiB of it in big blocks at convert_and_save_trajectory (installed/mini_swe_agent.py:447). Host memory and processes were recorded; no process of this command recorded CUDA memory",
+  "evidence": [
+    {
+      "kind": "peak_site",
+      "basis": "observed",
+      "name": "BufferedIncrementalDecoder.decode (<frozen codecs>:322) ← convert_and_save_trajectory (installed/mini_swe_agent.py:447) ← …",
+      "value": "271.1 MiB",
+      "context": "pid 225798's sampled peak: 271.1 MiB of 851.7 MiB in big blocks from here, 0 MiB of it still held at the end; 3 blocks of about 266.1 MiB live together, 1 of them from here",
+      "notes": [
+        "this code held most of the peak's big blocks, and held far less by the end; review whether the data has to be held whole at once",
+        "blocks of about the same size were live together, possibly the same data held more than once (a read, a decode and a parse can each keep a copy); review"
+      ]
+    },
+    {
+      "kind": "peak_site",
+      "basis": "observed",
+      "name": "Path.read_text (python3.12/pathlib.py:1028) ← convert_and_save_trajectory (installed/mini_swe_agent.py:447) ← …",
+      "value": "271.1 MiB",
+      "context": "pid 225798's sampled peak: 271.1 MiB of 851.7 MiB in big blocks from here, 0 MiB of it still held at the end; 3 blocks of about 266.1 MiB live together, 1 of them from here",
+      "notes": [
+        "this code held most of the peak's big blocks, and held far less by the end; review whether the data has to be held whole at once",
+        "blocks of about the same size were live together, possibly the same data held more than once (a read, a decode and a parse can each keep a copy); review"
+      ]
+    },
+    {
+      "kind": "peak_site",
+      "basis": "observed",
+      "name": "JSONDecoder.raw_decode (json/decoder.py:354) ← MiniSweAgent.populate_context_post_run (installed/mini_swe_agent.py:654) ← …",
+      "value": "256.0 MiB",
+      "context": "pid 225798's sampled peak: 256.0 MiB of 851.7 MiB in big blocks from here, 0 MiB of it still held at the end; 3 blocks of about 266.1 MiB live together, 1 of them from here",
+      "notes": [
+        "this code held most of the peak's big blocks, and held far less by the end; review whether the data has to be held whole at once",
+        "blocks of about the same size were live together, possibly the same data held more than once (a read, a decode and a parse can each keep a copy); review"
+      ]
+    }
+  ],
+  "cpu": [
+    {
+      "label": "host peak",
+      "value": "4,589.9 MiB",
+      "context": "highest sampled cgroup usage across the run (every process in it); latest cgroup /user.slice/user-1001.slice/session-6.scope, now 3,907.1 MiB; no cgroup limit recorded"
+    },
+    {
+      "label": "process peak",
+      "value": "851.1 MiB",
+      "context": "pid 225798 (python)'s own highest resident memory (the kernel's high-water mark, VmHWM)"
+    },
+    {
+      "label": "peak sampled",
+      "value": "851.7 MiB",
+      "context": "highest RSS sampled at an allocation or a big block's free; running then: Path.read_text (python3.12/pathlib.py:1028) ← convert_and_save_trajectory (installed/mini_swe_agent.py:447) ← …"
+    },
+    {
+      "label": "big at peak",
+      "value": "798.2 MiB",
+      "context": "blocks of 16.0 MiB or more live at the sampled peak: 271.1 MiB at BufferedIncrementalDecoder.decode (<frozen codecs>:322) ← convert_and_save_trajectory (installed/mini_swe_agent.py:447) ← …; 271.1 MiB at Path.read_text (python3.12/pathlib.py:1028) ← convert_and_save_trajectory (installed/mini_swe_agent.py:447) ← …; 256.0 MiB at JSONDecoder.raw_decode (json/decoder.py:354) ← MiniSweAgent.populate_context_post_run (installed/mini_swe_agent.py:654) ← …"
+    },
+    {
+      "label": "big allocations",
+      "value": "4,640.6 MiB",
+      "context": "34 blocks of 16.0 MiB or more, by Python stack: 1,507.0 MiB in 14 at JSONDecoder.raw_decode (json/decoder.py:354) ← MiniSweAgent.populate_context_post_run (installed/mini_swe_agent.py:654) ← …; 1,507.0 MiB in 14 at JSONDecoder.raw_decode (json/decoder.py:354) ← convert_and_save_trajectory (installed/mini_swe_agent.py:446) ← …; 542.2 MiB in 2 at Path.read_text (python3.12/pathlib.py:1028) ← convert_and_save_trajectory (installed/mini_swe_agent.py:447) ← …"
+    }
+  ],
+  "processes": {
+    "root": {
+      "pid": 225798,
+      "state": "ended",
+      "exit": 0,
+      "signal": null
+    }
+  },
+  "leak": {
+    "status": "inconclusive",
+    "evidence": "no suspect found, but the run ended before a growth window could open"
+  }
+}
+```
+
+Key lines:
+
+- `"badge": "NO VERDICT"`, `"qualifier": "host-only run"`: `run` gives no verdict on this short-lived
+  peak.
+- `"finding"`: the post-run reached 851.7 MiB sampled, 798.2 MiB of it in big blocks at
+  `convert_and_save_trajectory (installed/mini_swe_agent.py:447)`.
+- `big at peak`: three blocks of about 266 MiB live together, the file read (`Path.read_text`), its
+  decode buffer, and the `json.loads` string under `populate_context_post_run` (`:654`); the notes say
+  they may be the same data held more than once.
+- `big allocations`: 4,640.6 MiB in 34 blocks, from both parses (`:654` and `:446`) and the read
+  (`:447`).
+
+### memsage preflight report
+
+MemSage build `3595f207` with the merged Python files of `037a328f`, 2026-11-29, `memsage preflight
+--seconds 900 --command` over the bug arm's three post-runs. The full rendered report:
 
 ```text
 preflight: POTENTIAL PEAK
-  Potential peak at mini_swe_agent.py:447 (convert_and_save_trajectory): 542.2 MiB of the 841 MiB peak in 2 blocks; the largest block's site made 3 transient allocations of 17-271 MiB that track the input
-  Potential peak at json/__init__.py:346 (loads): 256.0 MiB of the 841 MiB peak in 1 block; its site made 6 transient allocations of 16-256 MiB that track the input
+  Potential peak at mini_swe_agent.py:447 (convert_and_save_trajectory): 542.2 MiB of the 927 MiB peak in 2 blocks; the largest block's site made 3 transient allocations of 17-271 MiB that track the input (pid 661765)
+  Potential peak at json/__init__.py:346 (loads): 256.0 MiB of the 927 MiB peak in 1 block; its site made 6 transient allocations of 16-256 MiB that track the input (pid 661765)
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    661765   661764 root    798.5 MiB   40.7 KiB  complete  $REPO/RL...
+
+analyses of pid 661765 (root):
+=== MemSage peak-memory contributors ===
+(who was present at the highest RSS observed - co-residency,
+ not confirmed waste; see each entry's note for what, if
+ anything, was actually observed about its access)
+peak RSS observed: 927 MiB
+every entry: access coverage incomplete: big blocks are not managed, so their accesses are not probed
+#1 allocated at <frozen codecs>:322 in decode <- pathlib.py:1028 in read_text <- mini_swe_agent.py:447 in convert_and_save_trajectory  (str, 271.1 MiB, freed)
+   [transient unbounded materialization] 3 occurrences, sizes 17-271 MiB vary across occurrences (input-proportional); 3 allocations totalling 356 MiB within 1.0s, median lifetime 0.1s
+   suggestion: this site materializes its data in one shot; if the data can be processed in chunks (pagination / streaming), up to 356 MiB of peak can be avoided
+#2 allocated at pathlib.py:1028 in read_text <- mini_swe_agent.py:447 in convert_and_save_trajectory <- mini_swe_agent.py:681 in populate_context_post_run  (bytes, 271.1 MiB, freed)
+   [transient unbounded materialization] 3 occurrences, sizes 17-271 MiB vary across occurrences (input-proportional); 3 allocations totalling 356 MiB within 0.9s, median lifetime 0.1s
+   suggestion: this site materializes its data in one shot; if the data can be processed in chunks (pagination / streaming), up to 356 MiB of peak can be avoided
+#3 allocated at decoder.py:354 in raw_decode <- decoder.py:338 in decode <- __init__.py:346 in loads  (str, 256.0 MiB, freed)
+   [transient unbounded materialization] 6 occurrences, sizes 16-256 MiB vary across occurrences (input-proportional); 6 allocations totalling 672 MiB within 1.2s, median lifetime 0.2s
+   suggestion: this site materializes its data in one shot; if the data can be processed in chunks (pagination / streaming), up to 672 MiB of peak can be avoided
+[memsage] delayed-free details written to <capture>/allocations.bin.delayed_free.json
+=== MemSage holders ===
+Coverage: complete
+re.Pattern  (28 of 28 proven, allocated at re/_compiler.py:766 in compile)
+  Holder        : dict[key] -> module re._cache
+                : dict[key] -> module re._cache2
+tuple  (28 of 28 proven, allocated at re/__init__.py:289 in _compile)
+  Holder        : dict -> module re._cache
+                : dict -> module re._cache2
+code  (4 of 4 proven, allocated at ?:?)
+  Holder        : function -> module __main__.postrun
+                : function -> module __main__.status_kib
+                : function -> module __main__.main
+                : and 1 more holder chain (see holders.json)
+str  (2 of 2 proven, allocated at ?:?)
+  Root          : __main__.__doc__
+                : via dict.__doc__ -> str
+                : 1 of 1 climbed
+  Holder        : dict.__doc__ -> module.__dict__
+                : function -> module __main__.reset_peak
+  Unexplained   : 1 of 2 sampled object(s) with 1 reference(s) no holder
+                  explains
+host-memory analyses of pid 661765 not shown (no finding, not judged, or information only): delayed frees, metadata tax, retention; memsage report --verbose
 ```
 
-That excerpt is from the run before the merge; the merged-code rerun gave the same two lines with the
-same sizes, of a 927 MiB peak RSS. The 542.2 MiB are the 271 MiB native file read whole, as `bytes`
-and as the buffer that decodes it; the 256.0 MiB string is the tool output that `json.loads` builds.
-The parse site's 6 allocations are two per file: both of Harbor's reads parse the whole file.
+Key lines:
 
-`memsage run` on one 256 MiB post-run:
-
-| | Bug | Bug under the 512 MiB cap | Control |
-|---|---|---|---|
-| Outcome | process peak 851.1 MiB | `KILLED`, read from the record it left | process peak 53.7 MiB |
-| Big allocations | 4,640.6 MiB in 34 blocks at `mini_swe_agent.py:654`, `:446` and `:447` | 813.3 MiB in 3 blocks at `mini_swe_agent.py:654`, 542.2 MiB live when it stopped; process peak 324.3 MiB | none |
-
-The rows name `JSONDecoder.raw_decode` under `populate_context_post_run` (`:654`) and under
-`convert_and_save_trajectory` (`:446`), and `Path.read_text` under `convert_and_save_trajectory`
-(`:447`).
+- `preflight: POTENTIAL PEAK`.
+- "Potential peak at mini_swe_agent.py:447 (convert_and_save_trajectory): 542.2 MiB of the 927 MiB peak in
+  2 blocks; the largest block's site made 3 transient allocations of 17-271 MiB that track the input":
+  Harbor reads the whole trajectory file, as `bytes` and as its decode buffer.
+- "Potential peak at json/__init__.py:346 (loads): 256.0 MiB ... 6 transient allocations of 16-256 MiB
+  that track the input": the parse builds the tool output as one string, twice per file.
+- Peak contributors #1-#3 give the same three blocks with their stacks and the label `[transient
+  unbounded materialization]` (input-proportional).
 
 ### How MemSage points to the problem
 
-The first lines of the preflight report name Harbor's own post-run code, `convert_and_save_trajectory` reading the trajectory file at `mini_swe_agent.py:447`, and `json.loads`, as most of the peak, and say that these allocations track the input. A user who opens that line sees the whole trajectory file being read and parsed (twice, by the six parse allocations for three files), so the question becomes why the trajectory is hundreds of MB. Looking in the file shows the untruncated `raw_output` fields, which leads to the fix: not writing them (PR #4102) or not loading the whole file.
-
-### Control
-
-PR #4102's serializer on the same Harbor: `preflight` over the same three post-runs closed with a
-0.4 MiB peak and gave `pass`, no findings. `memsage run`: no big allocations.
-
-### What the report does and does not say
-
-- It names Harbor's two whole-file reads and the parse as the peak, and that their size tracks the
-  input. It does not say that the input is large because mini-swe-agent keeps `raw_output`; that cause
-  is in the trajectory file, not in the code MemSage observes.
-- A single post-run per process gets no `preflight` verdict: one occurrence cannot show that the peak
-  follows the input. The job form, several post-runs in one process, is what gives the verdict.
-- `memsage run` gives no verdict on this short-lived peak; its rows name the sites. An earlier MemSage
-  1.0.0 build (`d5dbd788`) recorded the blocks only with libpython frames, without a Harbor site.
-- MemSage's peaks are allocator bytes, while the case's `VmHWM` is resident pages; they are not
-  expected to agree. The killed process's high-water mark trails what grew after the last sample.
-
-### Verification record
-
-| Date | Mode | Arm | Launches | Outcome |
-|---|---|---|---|---|
-| 2026-11-28 | `memsage run` | bug, control, bug under cap | 1 each | sites named in the bug and the capped bug; control clean |
-| 2026-11-29 | `memsage preflight` over a job (pre-merge build) | bug, control | 1 each | `POTENTIAL PEAK` / `pass` |
-| 2026-11-29 | `memsage preflight` over a job (merged code) | bug, control | 1 each | `POTENTIAL PEAK` / `pass` |
-
-Every launch met the case's reproduction expectations (bug growth increasing with size, control growth
-at most 0.3 MiB).
+The first lines of the preflight report name Harbor's own post-run code, `convert_and_save_trajectory` reading the trajectory file at `mini_swe_agent.py:447`, and `json.loads`, as most of the peak, and say that these allocations track the input. A user who opens that line sees the whole trajectory file being read and parsed (twice, by the six parse allocations for three files), so the question becomes why the trajectory is hundreds of MB. Looking in the file shows the untruncated `raw_output` fields, which leads to the fix: not writing them (PR #4102) or not loading the whole file. The report does not say that the input is large because mini-swe-agent keeps `raw_output`; that cause is in the file, not in the code MemSage observes.

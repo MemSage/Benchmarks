@@ -77,30 +77,182 @@ log and are not part of the bug. The issue's failure (`Failed to CUDA calloc 536
 **Reported.** `memsage preflight --torch` warns that one NCCL communicator with one rank holds
 512.1 MiB of device memory ("one rank has no peer, so its transport buffers are never used"), names
 where NCCL allocated 512.0 MiB of it (`sharedNetBuffersInit`, `transport/net.cc:656`) and names the
-fix. On the fixed NCCL it reports no finding and 0.0 MiB of NCCL memory. `memsage run --torch` gave no
-verdict on this memory: "outside-allocator memory not judged (too few points)".
+fix. `memsage run --torch` gave no verdict on this memory: "outside-allocator memory not judged (too
+few points)".
 
 ### How it was run
 
-With `NCCL_CUMEM_ENABLE=0`. The bug's `preflight` result is one launch on 2026-11-22; the control's
-`preflight` and both arms' `run` are 3 launches each on an earlier build the same day, at which the bug
-arm gave the same warning (3/3).
+With `NCCL_CUMEM_ENABLE=0`, one process. `memsage preflight --torch` on the bug, one launch on
+2026-11-22; `memsage run --torch` on the bug, 3 launches the same day on an earlier build (the report
+below is the first).
 
 | | |
 |---|---|
-| MemSage build | 1.0.0 development builds: `5efbc4f3` (bug `preflight`); `d87fda2e` (control `preflight`, `run`, and the earlier bug `preflight`) |
+| MemSage build | 1.0.0 development builds: `5efbc4f3` (`preflight`); `d87fda2e` (`run`) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.11.0+cu130 |
-| NCCL | 2.28.9 (bug); control `75cf8f6f` |
+| NCCL | 2.28.9 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB |
 
-### What MemSage reported on the bug
+### memsage run report
 
-The report's headline and its "GPU memory outside the PyTorch allocator" check, as recorded (other
-checks left out):
+`memsage run --torch` on the bug, MemSage `d87fda2e`, 2026-11-22, first of 3 launches. The full
+rendered report.
 
 ```text
+memsage · torch · overhead not measured   collector 21.1 ms CPU/s, peak RSS 77.2 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
+No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       1,494.0 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        146.3 MiB         highest allocated bytes observed during recorded step 1; includes the in-step
+                                    maximum
+  allocator peak  146.3 MiB         the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   156.0 MiB         allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  146.3 MiB         tracked requested bytes; step 1 in backward; steady 146.3 MiB in backward (steps
+                                    2-3), 0 MiB; startup 146.3 MiB in backward
+    AUTOGRAD      72.1 MiB          49% of the peak
+    PARAMETER     64.0 MiB          44% of the peak
+    ACTIVATION    8.1 MiB           6% of the peak
+    call site     72.1 MiB          MmBackward0 ← Linear.forward:134 (torch) <- main:148 <- <module>:199; AUTOGRAD; 49%
+                                    of the peak; from step 1's startup peak
+    call site     64.0 MiB          Linear.__init__:109 (torch) <- main:129 <- <module>:199; PARAMETER; 44% of the peak
+    call site     8.1 MiB           Linear.forward:134 (torch) <- main:148 <- <module>:199; ACTIVATION; 6% of the peak
+    other sites   2.0 MiB           1% of the peak
+  cuda:0 allocator at peak
+                  156.0 MiB         reserved; read at the boundary after step 1; allocated 145.3 MiB, active 145.3 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 10.7 MiB: 6.7 MiB
+                                    in split blocks, 4.0 MiB other; outside the allocator unavailable (no target process
+                                    sample)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  75.1 MiB          tracked requested bytes, not in the step peaks; setup 75.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 146.3 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 17 entries in 2 sequences (matched by order); step 1 -> 2 match
+                                    confidence 100.0%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  LEAK CHECK INCONCLUSIVE                                           ║
+║     Evidence: no suspect found, but the run ended before a growth  ║
+║               window could open                                    ║
+╚════════════════════════════════════════════════════════════════════╝
+Status: LEAK CHECK INCONCLUSIVE
+```
+
+Key lines:
+
+- `NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)` and `cuda:0 outside the
+  allocator unavailable (too few points)`: the pool is allocated once, and run mode looks for growth.
+- The GPU peak (146.3 MiB) is PyTorch's allocator only; nothing in the report names NCCL.
+
+### memsage preflight report
+
+`memsage preflight --torch` on the bug, MemSage `5efbc4f3`, 2026-11-22. The full rendered output; a
+NumPy import warning from torch is cut (`[...]`).
+
+```text
+preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)
+[...]
+GPU preflight process-3071634-4e5256f9f012: measured 
+  Allocation sites (fixed window, process-wide allocator births):
+    allocation sites measured for 5 steps; of the 5 kept in the record: 4 covered, 1 partial from arming, 0 not covered; 3 shown, 2 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+    note: coverage assumes memsage's allocator-history settings stayed in place between boundaries
+    note: another thread allocating during a snapshot can move a block to the next step
+    Step 1 (allocated since the recording started before the first optimizer step, still live at the step-1 optimizer post-hook, process-wide; partial from arming): 80.3 MiB in 8 blocks
+      8.1 MiB  2 blocks, most often 8.1 MiB (1 of them)  nccl/nccl-single-rank-net-shared-buffer/scenario.py:148 in main
+      20 KiB  4 blocks, most often 4 KiB (3 of them)  nccl/nccl-single-rank-net-shared-buffer/scenario.py:175 in main
+      72.1 MiB  2 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Step 2 (allocated since the step-1 post-hook, still live at the step-2 optimizer post-hook, process-wide; covered): 64.0 MiB in 2 blocks
+      4 B  1 × 4 B  nccl/nccl-single-rank-net-shared-buffer/scenario.py:148 in main
+      64.0 MiB  1 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Step 3 (allocated since the step-2 post-hook, still live at the step-3 optimizer post-hook, process-wide; covered): 64.0 MiB in 2 blocks
+      4 B  1 × 4 B  nccl/nccl-single-rank-net-shared-buffer/scenario.py:148 in main
+      64.0 MiB  1 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Allocation sites, not holders: where the bytes were allocated, not what keeps them alive.
+  GPU 0: peak 153,374,728 B; final 152,305,668 B
+  4 more step comparisons in analysis.json (analysis.increments)
+  Process native aggregate (all devices, not per device): CUDA allocations=63, frees=57, dropped=0, unmatched=0, incomplete=0; spool drops 0; budget exhausted False
+  Live storage cut: not_collected
+    Full inventory: <capture>/training/process-3071634-4e5256f9f012/live-storage.json
+  Limitation: Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+  Details: <capture>/training/process-3071634-4e5256f9f012/analysis.json
+  (reported while the target was still training; the final report is written when it exits)
+memsage · torch preflight · snapshot · process-3071634-4e5256f9f012 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      146.3 MiB         tracked peak 146.3 MiB at step 1 in backward; by category below, from step 1's
+                                    startup peak; the peak is the highest bytes at an analysed point on this device;
+                                    devices are never summed
+    AUTOGRAD      72.1 MiB          49% of the tracked peak
+    PARAMETER     64.0 MiB          44% of the tracked peak
+    ACTIVATION    8.1 MiB           6% of the tracked peak
+    call site     72.1 MiB          MmBackward0 ← Linear.forward:134 (torch) <- main:148 <- <module>:199; AUTOGRAD; 49%
+                                    of the tracked peak; from step 1's startup peak
+    call site     64.0 MiB          Linear.__init__:109 (torch) <- main:129 <- <module>:199; PARAMETER; 44% of the
+                                    tracked peak
+    call site     8.1 MiB           Linear.forward:134 (torch) <- main:148 <- <module>:199; ACTIVATION; 6% of the
+                                    tracked peak
+    other sites   2.0 MiB           1% of the tracked peak
+  cuda:0 outside the step
+                  75.1 MiB          tracked requested bytes, not in the step peaks; setup 75.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 146.3 MiB, is not setup's)
+
+EVIDENCE  observed
+  allocation site step 1 · nccl/nccl-single-rank-net-shared-buffer/scenario.py:148 in main
+                  8.1 MiB (partial: partial from arming)
+                                    2 blocks, most often 8.1 MiB (1 of them); allocated since the recording started
+                                    before the first optimizer step, still live at the step-1 optimizer post-hook,
+                                    process-wide; partial from arming
+  3 more recorded entries with --verbose
+
+COVERAGE
+  allocation sites measured for 5 steps; of the 5 kept in the record: 4 covered, 1 partial from arming, 0 not covered; 3
+  shown, 2 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+  lineage not collected (peak copies, copy checks, view pins, live storages); add --gpu-capture
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch scenario.py <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <capture>/training
 preflight: WARN
+  Model bound automatically: Linear and SGD (custom loop).
+  [skip] Requested optimizations that did not run
+      No optimization this check can observe was requested.
+      Checked over 5 steps (1.3 s).
+      Not checked: requested optimizations — the model's readable configuration requests no optimization this check can observe.
+      note: torch 2.11.0+cu130 was observed, but the check was tested with torch 2.14.
   [warn] GPU memory outside the PyTorch allocator
       rank 0: 1 NCCL communicator with one rank holds 512.1 MiB of device memory on cuda:0, as of step 5: one rank has no peer, so its transport buffers are never used.
       Outside the allocator at step 5, rank 0 cuda:0: NCCL 512.1 MiB (1 communicator in the registry; survival judged), PyTorch other 0.0 MiB, libcublas.so.13 16.3 MiB.
@@ -111,38 +263,30 @@ preflight: WARN
         libcublas.so.13 0.3 MiB in 4 more allocations elsewhere (see --json)
       Checked over 5 steps (1.3 s).
       -> Use an NCCL release with NVIDIA/nccl 75cf8f6f (one-rank communicators made cheap), or avoid NCCL for one-rank groups: skip their collectives, or create them with backend='gloo'. With NCCL_CUMEM_ENABLE=0 (or wherever cuMem is unavailable) NCCL also allocates its 512 MiB NET proxy pool for them.
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (1.3 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.25 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 959.8 MiB peak (root), complete; stopped at --steps 5
+c10 CPU and pinned allocations are also present in the host stream
 ```
 
-In the JSON, the NCCL charge is 536,935,268 B (the 512 MiB pool plus 63 KiB). The site is the
-issue's own line: NCCL's log gives `transport/net.cc:656` for the pool in the 2.28.9 wheel.
+Key lines:
+
+- `[warn] GPU memory outside the PyTorch allocator`: `rank 0: 1 NCCL communicator with one rank holds
+  512.1 MiB of device memory on cuda:0 ...: one rank has no peer, so its transport buffers are never
+  used.`
+- `NCCL 512.0 MiB in 1 allocation at sharedNetBuffersInit (transport/net.cc:656) <- proxySharedInit`:
+  the pool, at the issue's own line (536,935,268 B charged to NCCL in the JSON: the pool plus 63 KiB).
+- `-> Use an NCCL release with NVIDIA/nccl 75cf8f6f ..., or avoid NCCL for one-rank groups: skip their
+  collectives, or create them with backend='gloo'.`
 
 ### How MemSage points to the problem
 
 The warning names the owner (NCCL), the cause in plain terms (a communicator with one rank, which has
 no peer), the size (512.1 MiB) and the NCCL function that allocated it, `sharedNetBuffersInit`. Its
 remedy lists the fixes a user can act on: an NCCL with the upstream fix commit, skipping collectives on
-one-rank groups, or creating those groups with `backend='gloo'`. None of this memory is visible to
-PyTorch's allocator, whose reserved bytes do not change.
-
-### Control
-
-`preflight --torch` on NCCL `75cf8f6f`: no finding, NCCL 0.0 MiB, no `sharedNetBuffersInit` row
-(3/3). `run --torch`: outside-allocator memory not judged (too few points), as on the bug.
-
-### What the report does and does not say
-
-- `preflight` warns, names the allocation site and gives the fix.
-- `run` mode does not judge this memory: its growth windows need at least 30 s, longer than this job,
-  and the pool is allocated once.
-- With an earlier build (before the one-rank rule), `preflight` charged the same 512.1 MiB to NCCL
-  without a warning; before MemSage tracked memory outside the allocator, the only sign in `run` was an
-  unattributed NVML estimate.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-20 | none | 3 per arm and setting without MemSage | reproduced, identical bytes |
-| 2026-11-22 | `d87fda2e` | `preflight --torch`, 3 per arm | bug: warns 3/3 with the `net.cc:656` site; control: no finding 3/3 |
-| 2026-11-22 | `d87fda2e` | `run --torch`, 3 per arm | no verdict on this memory (too few points), both arms |
-| 2026-11-22 | `5efbc4f3` | `preflight --torch`, bug x1 | warns, as quoted above |
+one-rank groups, or creating those groups with `backend='gloo'`. None of this memory is in PyTorch's
+allocator, and run mode's outside-allocator signal needs more points than this short job gives, so the
+run report says nothing about it.

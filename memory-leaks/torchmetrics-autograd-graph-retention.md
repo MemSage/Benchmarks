@@ -68,65 +68,229 @@ the bug (206 -> 654 MiB). Losses and the final metric value are identical across
 ### Verdict
 
 **Reported.** `memsage run --torch` reported CUDA allocated bytes growing 16.0 MiB per step over
-steps 3-7 and placed the surviving bytes at `functional/regression/mse.py:31`, the line that creates
-the retained `diff`. `memsage preflight --torch` reported a `POTENTIAL LEAK` of 16.0 MiB per step at
-the same site. Neither names the holder, a C++ autograd node.
+steps 3-7, all of it allocated at `functional/regression/mse.py:31`, the line that creates the
+retained `diff`. `memsage preflight --torch` reported a `POTENTIAL LEAK` of 16.0 MiB per step at the
+same site. Neither names the holder, a C++ autograd node.
 
 ### How it was run
 
-One run of the bug per mode, 2026-11-25.
+One run of the bug (configuration `B-upd`, 30 steps, under the case's pacing wrapper) per mode,
+2026-11-25.
 
-| | `run --torch` | `preflight --torch` |
+| | `run --torch --no-live` | `preflight --torch --steps 10` |
 |---|---|---|
 | MemSage build | `f686ae99` | a MemSage development build of 2026-11-25 |
+| Pacing | 4 s per step | 1 s per step |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
 | Libraries | torchmetrics 0.7.2 | same |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `run --torch` (`f686ae99`): CUDA allocated bytes grew 16.0 MiB per step over steps 3-7, at
-  `functional/regression/mse.py:31`.
-- `preflight --torch`: `POTENTIAL LEAK`, 16.0 MiB per step over steps 3-7, at
-  `functional/regression/mse.py:31`.
-- On 2026-11-14 (a build of that date, `run --torch`, paced at 4 s per step) the report gave
-  `PERSISTENT GROWTH`, +16.0 MiB per step from step 3, R² 1.00, with the surviving bytes attributed
-  completely to `functional/regression/mse.py:31 _mean_squared_error_update` (16.0 MiB, 1 block); the
-  holder pass inspected 1 block and found no root.
+`memsage run --torch --no-live` on build `f686ae99`, 2026-11-25, rendered afterwards with `memsage
+report`.
+
+```text
+memsage · torch · overhead not measured   holder pass paused 169 ms, collector 25.8 ms CPU/s, peak RSS 82.1 MiB
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH  outside-allocator memory not judged (reserved changing)
+CUDA allocated bytes grew 16.0 MiB per step over steps 3-7
+
+IMPACT
+  growth          16.0 MiB/step     rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       16.0 MiB          1 block allocated in step 9, not freed by step 10
+  growth share    100%              of the 16.0 MiB growth in step 9 (not freed ÷ growth)
+
+CPU MEMORY
+  host peak       1,293.1 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        625.3 MiB         highest allocated bytes observed during recorded step 30; includes the in-step
+                                    maximum
+  allocator peak  625.3 MiB         the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   654.0 MiB         allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak     625.3 MiB         cuda:0 (GPU-…) allocated, whole run; reserved 654.0 MiB; lower bound
+                                    (reset_race_possible)
+  cuda:0 peak by phase
+                  625.3 MiB         tracked requested bytes; step 30 in backward; steady 193.3 MiB in backward (steps
+                                    2-3), +432.0 MiB; startup 153.3 MiB in backward; 26 later steps 10% above the steady
+                                    peak or in another phase; batches during step 30 unknown (no batch from a DataLoader
+                                    was seen); usage layer (matched by order): live through step 3 509.3 MiB, held
+                                    across steps 68.0 MiB, periodic transient 48.0 MiB; taken at 625.3 MiB, 3.05e-05 MiB
+                                    below the tracked peak
+    ACTIVATION    521.1 MiB         83% of the peak
+    INPUT         32.0 MiB          5% of the peak
+    TEMPORARY     32.0 MiB          5% of the peak
+    INTERMEDIATE  16.0 MiB          3% of the peak
+    AUTOGRAD      8.1 MiB           1% of the peak
+    OPTIMIZER_STATE
+                  8.0 MiB           1% of the peak
+    call site     480.0 MiB         _mean_squared_error_update:31 <- MeanSquaredError.update:82 <-
+                                    Metric._wrap_update.<locals>.wrap; ACTIVATION; 77% of the peak; copy at 625.3 MiB,
+                                    3.05e-05 MiB below the peak
+    call site     44.1 MiB          AddmmBackward0 ← Linear.forward:134 (torch) <- main:84 <- <module>:130 <-
+                                    <module>:23; TEMPORARY 32.0 MiB + AUTOGRAD 8.1 MiB; 7% of the peak
+    call site     32.0 MiB          main:82 <- <module>:130 <- <module>:23; INPUT; 5% of the peak
+    call site     25.1 MiB          Linear.forward:134 (torch) <- main:84 <- <module>:130 <- <module>:23; ACTIVATION; 4%
+                                    of the peak
+    call site     16.0 MiB          mse_loss:3885 (torch) <- main:85 <- <module>:130 <- <module>:23; ACTIVATION; 3% of
+                                    the peak
+    other sites   28.0 MiB          4% of the peak
+  cuda:0 allocator at peak
+                  654.0 MiB         reserved; read at the boundary after step 30; allocated 577.3 MiB, active 577.3 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 76.7 MiB: 12.7
+                                    MiB in split blocks, 64.0 MiB other; outside the allocator unavailable (no target
+                                    process sample)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  109.1 MiB         tracked requested bytes, not in the step peaks; setup 109.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 153.3 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 40 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 42.9%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+EVIDENCE  observed
+  allocation site functional/regression/mse.py:31 _mean_squared_error_update
+                  16.0 MiB/step     1 block
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  NO LEAK DETECTED (host memory)                                    ║
+║     Evidence: no growing site in 1 growth window                   ║
+╚════════════════════════════════════════════════════════════════════╝
+Status: NO LEAK DETECTED (host memory)
+```
+
+Key lines:
+
+- `CUDA allocated bytes grew 16.0 MiB per step over steps 3-7` (`R² 1.00`), with `growth share 100%`:
+  every step keeps all of its growth.
+- `allocation site functional/regression/mse.py:31 _mean_squared_error_update`, `16.0 MiB/step`: the
+  surviving bytes come from one line inside the metric's update.
+- `call site 480.0 MiB _mean_squared_error_update:31 <- MeanSquaredError.update:82`: by step 30 that
+  line holds 77% of the peak.
+- `NO LEAK DETECTED (host memory)`: the leak is in CUDA memory only.
+
+### memsage preflight report
+
+`memsage preflight --torch --steps 10` on a MemSage development build of 2026-11-25. This is what
+`preflight` printed when the program stopped, from the final snapshot on; the workload's own output
+and the interim report printed during training are left out.
+
+```text
+memsage · torch preflight · snapshot · process-1331381-1cc7d485f45c · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocated bytes grew 16.0 MiB per step over steps 3-7
+
+IMPACT
+  growth          16.0 MiB/step     rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       16.0 MiB          1 block allocated in step 8, not freed by step 9
+  growth share    100%              of the 16.0 MiB growth in step 8 (not freed ÷ growth)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      305.3 MiB         tracked peak 305.3 MiB at step 10 in backward; by category below; the peak is the
+                                    highest bytes at an analysed point on this device; devices are never summed
+    ACTIVATION    201.1 MiB         66% of the tracked peak
+    INPUT         32.0 MiB          10% of the tracked peak
+    TEMPORARY     32.0 MiB          10% of the tracked peak
+    INTERMEDIATE  16.0 MiB          5% of the tracked peak
+    AUTOGRAD      8.1 MiB           3% of the tracked peak
+    OPTIMIZER_STATE
+                  8.0 MiB           3% of the tracked peak
+    GRADIENT      4.0 MiB           1% of the tracked peak
+    PARAMETER     4.0 MiB           1% of the tracked peak
+    call site     160.0 MiB         _mean_squared_error_update:31 <- MeanSquaredError.update:82 <-
+                                    Metric._wrap_update.<locals>.wrap; ACTIVATION; 52% of the tracked peak; copy at
+                                    305.3 MiB, 3.05e-05 MiB below the peak
+    call site     44.1 MiB          AddmmBackward0 ← Linear.forward:134 (torch) <- main:84 <- <module>:130 <-
+                                    <module>:23; TEMPORARY 32.0 MiB + AUTOGRAD 8.1 MiB + GRADIENT 4.0 MiB; 14% of the
+                                    tracked peak
+    call site     32.0 MiB          main:82 <- <module>:130 <- <module>:23; INPUT; 10% of the tracked peak
+    call site     25.1 MiB          Linear.forward:134 (torch) <- main:84 <- <module>:130 <- <module>:23; ACTIVATION; 8%
+                                    of the tracked peak
+    call site     16.0 MiB          mse_loss:3885 (torch) <- main:85 <- <module>:130 <- <module>:23; ACTIVATION; 5% of
+                                    the tracked peak
+    other sites   28.1 MiB          9% of the tracked peak
+  cuda:0 outside the step
+                  109.1 MiB         tracked requested bytes, not in the step peaks; setup 109.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 153.3 MiB, is not setup's)
+  optimizer       AdamW foreach (inferred)
+                                    configuration, not what executed
+
+EVIDENCE  observed
+  allocation site step 2 · case/torchmetrics-autograd-graph-retention/workload.py:82 in main, allocated by
+                  aten::_to_copy
+                  32.0 MiB          2 × 16.0 MiB; allocated since the step-1 post-hook, still live at the step-2
+                                    optimizer post-hook, process-wide; covered
+  12 more recorded entries with --verbose
+
+COVERAGE
+  GPU peak and allocation sites recorded
+  allocation sites partial (growth_recording)
+  allocation sites measured for 7 steps; of the 7 kept in the record: 6 covered, 1 partial from arming, 0 not covered; 3
+  shown, 4 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+  lineage not collected (peak copies, copy checks, view pins, live storages); add --gpu-capture
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch paced.py <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <capture>
+preflight: POTENTIAL LEAK
+  Potential leak of GPU memory at functional/regression/mse.py:31 _mean_squared_error_update: CUDA allocated bytes grew 16.0 MiB per step over steps 3-7 (pid 1331381)
+  Model bound automatically: Linear and AdamW (custom loop).
+  [pass] GPU memory outside the PyTorch allocator
+      No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 10.
+      Outside the allocator at step 10, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.12 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.12 16.3 MiB in 6 allocations (no symbols)
+      Checked over 10 steps (11.6 s).
+      note: IPC imports were not judged: no IPC call was observed in a process with a step window (workers that never bind, such as torch.multiprocessing children, are not observed).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 10 steps (11.6 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (10 in all, 0.56 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Requested optimizations that did not run
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 548.0 MiB peak (root), complete; stopped at --steps 10
+c10 CPU and pinned allocations are also present in the host stream
+```
+
+Key lines:
+
+- `preflight: POTENTIAL LEAK` and `Potential leak of GPU memory at functional/regression/mse.py:31
+  _mean_squared_error_update: CUDA allocated bytes grew 16.0 MiB per step over steps 3-7`.
+- `call site 160.0 MiB _mean_squared_error_update:31 <- MeanSquaredError.update:82 <-
+  Metric._wrap_update.<locals>.wrap`: the call path, through torchmetrics' update wrapper.
 
 ### How MemSage points to the problem
 
-The report shows a steady 16.0 MiB per step of CUDA memory that survives every step, all of it
+The reports show a steady 16.0 MiB per step of CUDA memory that survives every step, all of it
 allocated at one line inside torchmetrics, `_mean_squared_error_update` (`mse.py:31`), during
 `MeanSquaredError.update`. A tensor created inside a metric update that outlives the step is a
 tensor saved for backward by an autograd graph the training loop never frees, so the user checks
 whether the metric state requires grad (it does, with a growing `grad_fn` chain). The fix is to run
 the update without gradients, which is what torchmetrics 0.7.3 does.
-
-### Control
-
-Not rerun on the 2026-11-25 builds. With earlier builds under `run --torch`:
-
-- 2026-10-22 (development build of that date): all 12 control runs (0.7.3 `update`, both forward
-  paths, `update` under `no_grad`; 3 each) had no finding, `NO SUSTAINED GROWTH` over 30 optimizer
-  steps.
-- 2026-11-14: the 0.7.3 `update` control had no finding (30 optimizer steps, 24 windows evaluated).
-
-### What the report does and does not say
-
-- It gives the exact rate and the exact line that creates the retained tensor.
-- It does not name what keeps it alive: the tensor's only owner is a `SavedVariable` inside the
-  `MulBackward0` node reachable from `metric.sum_squared_error.grad_fn`, with no Python wrapper, so
-  the holder search finds no root.
-- It does not say that the metric update should run without gradients.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-10-22 | none | 5 configurations x 3 | bug 3/3 +16.0 MiB/step; controls 12/12 flat |
-| 2026-10-22 | development build | `run --torch`, 5 configurations x 3 | bug detected 3/3 at `mse.py:31`; controls 12/12 no finding |
-| 2026-11-14 | build of that date | `run --torch`, bug x1, 0.7.3 x1 | bug `PERSISTENT GROWTH`; 0.7.3 no finding |
-| 2026-11-25 | `f686ae99` | `run --torch`, bug x1 | 16.0 MiB/step at `mse.py:31` |
-| 2026-11-25 | development build | `preflight --torch`, bug x1 | `POTENTIAL LEAK`, 16.0 MiB/step at `mse.py:31` |

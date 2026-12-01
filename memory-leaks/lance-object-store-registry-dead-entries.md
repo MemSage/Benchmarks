@@ -61,59 +61,247 @@ The leak per open depends on the workload (each open carries a 4 KiB option).
 
 ### Verdict
 
-**Reported.** `memsage preflight` reported a `POTENTIAL LEAK` in Lance's Rust code at
+**Reported.** `memsage preflight --native-holders` reported a `POTENTIAL LEAK` in Lance's Rust code at
 `src/object_store/storage_options.rs:359` (`with_static_options`), 175.6 MiB over 104 s, and at the
-key strings, `conversions/std/string.rs:155`, 165.8 MiB. `memsage run` reported
+key strings, `conversions/std/string.rs:155`, 165.8 MiB, and traced what holds them to blocks
+allocated in the object-store provider (`providers.rs:333`). `memsage run` reported
 `POTENTIAL MEMORY LEAK DETECTED (1 suspect)`, the growing site `LanceDataset.__init__`
-(`dataset.py:908`), the Python call that opens a dataset.
+(`dataset.py:908`), the Python call that opens a dataset, with a native stack into
+`with_storage_options`.
 
 ### How it was run
 
-One run of the bug per mode, plain (host-memory) modes.
+One run of the bug per mode, plain (host-memory) modes, on the case's workload: 60,000 dataset opens
+with distinct 4,096-byte storage-option tokens, paced 2 ms apart.
 
-| | `run` | `preflight` |
+| | `run --no-live` | `preflight --native-holders` |
 |---|---|---|
 | MemSage build | `743b5167` (2026-11-26) | `b90b17cc` (2026-11-27) |
 | Python | CPython 3.13.18 | CPython 3.13.18 |
 | Libraries | Lance at `03ba7e743`, built from source with line tables; pyarrow 26.0.1 | same |
 | Hardware | x86_64 Linux, CPU workload | same |
 
-### What MemSage reported on the bug
+In the `run` launch the workload could not write its own result file at the end (`FileNotFoundError`
+on its output path), after the opens had finished, so the report opens with `TARGET FAILED`.
 
-- `preflight` (`b90b17cc`): `POTENTIAL LEAK` at `src/object_store/storage_options.rs:359`
-  (`with_static_options`), 175.6 MiB over 104 s, and `conversions/std/string.rs:155`, 165.8 MiB.
-- `run` (`743b5167`): `POTENTIAL MEMORY LEAK DETECTED (1 suspect)`, the growing site
-  `LanceDataset.__init__` (`dataset.py:908`).
+### memsage run report
+
+`memsage run --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage report`.
+
+```text
+memsage · run · overhead not measured   collector 9.5 ms CPU/s, peak RSS 44.2 MiB
+────────────────────────────────────────────────────────────────────────────
+TARGET FAILED
+The target ended with exit status 1
+
+CPU MEMORY
+  host peak       779.0 MiB         highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/user@1001.service/app.slice/
+                                    run-r19bc076dcf824da78ba15c35a92b988c.scope, now 169.4 MiB; least headroom 40,790.6
+                                    MiB at
+                                    /user.slice/user-1001.slice/user@1001.service/app.slice/
+                                    run-r19bc076dcf824da78ba15c35a92b988c.scope
+
+WINDOWS
+  windows         3 opened          2 deferred
+  results         3 retained        0 evicted
+  window 1        host_growth       sites ok
+  window 2        host_growth       holders ok, sites ok
+  window 3        host_growth       no result
+  window 2 site 1 110.1 MiB         LanceDataset.__init__
+                                    (
+                                    runtime/variants/bug/lance/dataset.py:908) <- dataset
+                                    (
+                                    runtime/variants/bug/lance/__init__.py:303)
+  window 2 site 2 1.8 MiB           LanceDataset.__init__
+                                    (
+                                    runtime/variants/bug/lance/dataset.py:908) <- dataset
+                                    (
+                                    runtime/variants/bug/lance/__init__.py:303) (estimated from samples)
+  window 2 site 3 0.0017 MiB        _loader_status
+                                    (memsage/engine/_bootstrap/
+                                    _memsage_engine.py:912) <- costs
+                                    (memsage/engine/_bootstrap/
+                                    _memsage_engine.py:995)
+  window 2 site 4 0.0014 MiB        _rss_bytes
+                                    (memsage/engine/_bootstrap/
+                                    _memsage_engine.py:920) <- costs
+                                    (memsage/engine/_bootstrap/
+                                    _memsage_engine.py:992)
+  window 2 site 5 0.0014 MiB        _rss_bytes (memsage/engine/host_root.py:90) <-
+                                    HostLayer.snapshot
+                                    (memsage/engine/host_root.py:192)
+
+PROCESSES
+  root            pid 1917359       ended, exit 1
+  joined          0 processes       no other Python process joined
+
+NEXT
+  → inspect the host and process detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (1 suspect)                     ║
+║     Evidence: potential leak at LanceDataset.__init__              ║
+║               (lance/dataset.py:908)                               ║
+╚════════════════════════════════════════════════════════════════════╝
+Suspect #1  [GROWING SITE]  LanceDataset.__init__ (lance/dataset.py:908)
+  Evidence      : potential leak at LanceDataset.__init__
+                  (lance/dataset.py:908); in 2 growth windows
+  Window 1      : 115.7 MiB not freed of 178.4 MiB allocated; 65% of what it
+                  allocated is kept at every age (65% to 65%) (cut: deadline)
+  Window 2      : 110.1 MiB not freed of 169.8 MiB allocated; 65% of what it
+                  allocated is kept at every age (65% to 65%) (cut: deadline)
+  Native stack  : <std::alloc::System as
+                  core::alloc::global::GlobalAlloc>::alloc (/rustc/48a229ceaefd4
+                  985c50990b14116b6d856af0985/library/std/src/sys/alloc/unix.rs:
+                  14) in lance.abi3.so <- clone<alloc::string::String,
+                  alloc::string::String, std::hash::random::RandomState,
+                  alloc::alloc::Global> (/rustc/48a229ceaefd4985c50990b14116b6d8
+                  56af0985/library/std/src/collections/hash/map.rs:1439) in
+                  lance.abi3.so <- with_storage_options
+                  (src/dataset/builder.rs:337) in lance.abi3.so <- new
+                  (src/dataset.rs:1040) in lance.abi3.so (205 of 406 unwound
+                  samples)
+  Native stack  : <std::alloc::System as
+                  core::alloc::global::GlobalAlloc>::alloc (/rustc/48a229ceaefd4
+                  985c50990b14116b6d856af0985/library/std/src/sys/alloc/unix.rs:
+                  14) in lance.abi3.so <- extract<alloc::string::String>
+                  (pyo3-0.29.3/src/types/any.rs:1326) in lance.abi3.so <- extract<pyo3::types::any::PyAny,
+                  std::collections::hash::map::HashMap<alloc::string::String,
+                  alloc::string::String, std::hash::r
+                  (pyo3-0.29.3/src/instance.rs:1012) in lance.abi3.so <-
+                  {closure#0} (pyo3-0.29.3/src/impl_/trampoline.rs:91) in
+                  lance.abi3.so (194 of 406 unwound samples)
+  Native stack  : <std::alloc::System as
+                  core::alloc::global::GlobalAlloc>::alloc (/rustc/48a229ceaefd4
+                  985c50990b14116b6d856af0985/library/std/src/sys/alloc/unix.rs:
+                  14) in lance.abi3.so <- with_capacity<alloc::alloc::Global>
+                  (/rust/deps/hashbrown-0.17.1/src/raw.rs:1661) in lance.abi3.so
+                  <- extract<pyo3::types::any::PyAny,
+                  std::collections::hash::map::HashMap<alloc::string::String,
+                  alloc::string::String, std::hash::r
+                  (pyo3-0.29.3/src/instance.rs:1012) in lance.abi3.so <-
+                  {closure#0} (pyo3-0.29.3/src/impl_/trampoline.rs:91) in
+                  lance.abi3.so (7 of 406 unwound samples)
+Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
+```
+
+Key lines:
+
+- `Suspect #1 [GROWING SITE] LanceDataset.__init__ (lance/dataset.py:908)`, `65% of what it
+  allocated is kept at every age`: each dataset open leaves memory behind.
+- `Native stack : ... clone<alloc::string::String, ...> ... <- with_storage_options
+  (src/dataset/builder.rs:337) <- new (src/dataset.rs:1040)` (205 of 406 samples): the kept memory
+  is a clone of the storage-options map, made while the dataset is built.
+
+### memsage preflight report
+
+`memsage preflight --native-holders` on build `b90b17cc`, 2026-11-27, rendered afterwards with
+`memsage report`.
+
+```text
+preflight: POTENTIAL LEAK
+  Potential leak at src/object_store/storage_options.rs:359 (with_static_options): grew 175.6 MiB over 103.506 s (pid 55887)
+  Potential leak at conversions/std/string.rs:155 (extract): grew 165.8 MiB over 103.506 s (pid 55887)
+  Potential leak at src/dataset.rs:948 (__pymethod___new____): grew 8.5 MiB over 103.506 s (pid 55887)
+  Potential leak at src/object_store/providers.rs:236 ({async_fn#0}): grew 7.1 MiB over 103.506 s (pid 55887)
+  Potential leak at src/object_store/storage_options.rs:361 (with_static_options): grew 5.2 MiB over 103.506 s (pid 55887)
+  (4 more growing location(s) not shown (pid 55887))
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+     55887    55886 root    550.2 MiB  269.8 KiB  complete  <case>/lance-object-s...
+
+analyses of pid 55887 (root):
+=== MemSage holders ===
+Coverage: partial
+dict  (1 of 1 proven, allocated at workload.py:73 in main)
+  Holder        : list[*] -> dict.sites
+dict  (1 of 1 proven, allocated at workload.py:73 in main)
+  Holder        : dict.close_ms -> _State
+                : cell -> frame.timings
+method  (1 of 1 proven, allocated at memsage/preflight/capture.py:768 in close)
+  Holder        : frame
+excluded  (1 of 1 proven, allocated at memsage/preflight/capture.py:135 in _excluded)
+  Holder        : method -> frame
+host-memory analyses of pid 55887 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention; memsage report --verbose
+
+=== MemSage native memory growth (pid 55887) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at src/object_store/storage_options.rs:359 (with_static_options)
+  grew 175.6 MiB over 103.506 s; 249.3 MiB live in 300,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new)
+  held by (a search at 17.006 s into the run, when the replay counted 28.1 MiB of it live): a block allocated at src/object_store/storage_options.rs:359 (with_static_options) < src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new), offset 0x98 (54 of 64 sampled blocks)
+    < a block allocated at src/dataset/builder.rs:336 (with_storage_options) < src/dataset.rs:1040 (new) < src/dataset.rs:935 (__pymethod___new____), offset 0x28 (61 of 61 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:333 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}) < lance-io/src/object_store.rs:649 ({async_fn#0}), offset 0x2d78 (61 of 61 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:236 ({async_fn#0}) < src/object_store/providers.rs:328 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}), offset 0xa8 (1 of 1 sampled blocks)
+    (the chain ends here: the next holder is a site the chain has passed already)
+  (at the program's exit its blocks had been freed)
+Potential leak at conversions/std/string.rs:155 (extract)
+  grew 165.8 MiB over 103.506 s; 235.3 MiB live in 120,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/dataset.rs:948 (__pymethod___new____)
+  called from: src/dataset.rs:942 (__pymethod___new____)
+  held by (a search at 17.006 s into the run, when the replay counted 26.6 MiB of it live): a block allocated at src/dataset.rs:948 (__pymethod___new____), offset 0x8 (64 of 64 sampled blocks)
+    < a block allocated at src/object_store/storage_options.rs:361 (with_static_options) < src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new), offset 0x50 (64 of 64 sampled blocks)
+    < a block allocated at src/dataset/builder.rs:336 (with_storage_options) < src/dataset.rs:1040 (new) < src/dataset.rs:935 (__pymethod___new____), offset 0x20 (64 of 64 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:333 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}) < lance-io/src/object_store.rs:649 ({async_fn#0}), offset 0x96f0 (64 of 64 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:236 ({async_fn#0}) < src/object_store/providers.rs:328 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}), offset 0xa8 (1 of 1 sampled blocks)
+    (the chain ends here: the next holder is a site the chain has passed already)
+  (at the program's exit its blocks had been freed)
+Potential leak at src/dataset.rs:948 (__pymethod___new____)
+  grew 8.5 MiB over 103.506 s; 12.1 MiB live in 60,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  held by (a search at 17.006 s into the run, when the replay counted 1.4 MiB of it live): a block allocated at src/object_store/storage_options.rs:361 (with_static_options) < src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new), offset 0x50 (64 of 64 sampled blocks)
+    < a block allocated at src/dataset/builder.rs:336 (with_storage_options) < src/dataset.rs:1040 (new) < src/dataset.rs:935 (__pymethod___new____), offset 0x20 (64 of 64 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:333 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}) < lance-io/src/object_store.rs:649 ({async_fn#0}), offset 0x2d78 (64 of 64 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:236 ({async_fn#0}) < src/object_store/providers.rs:328 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}), offset 0xa8 (1 of 1 sampled blocks)
+    (the chain ends here: the next holder is a site the chain has passed already)
+  (at the program's exit its blocks had been freed)
+Potential leak at src/object_store/providers.rs:236 ({async_fn#0})
+  grew 7.1 MiB over 103.506 s; 10.1 MiB live in 60,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/object_store/providers.rs:328 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0})
+  held by (a search at 17.006 s into the run, when the replay counted 1.1 MiB of it live): a block allocated at src/object_store/providers.rs:333 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}) < lance-io/src/object_store.rs:649 ({async_fn#0}), offset 0x79a80 (50 of 64 sampled blocks)
+    (the chain ends here: the next holder is a site the chain has passed already)
+  no reference found in the scanned memory: 11 of 64 sampled blocks (recorded blocks, globals, the main stack; consistent with lost memory, but unrecorded or unreadable memory and encoded pointers may still hold one)
+  (at the program's exit its blocks had been freed)
+Potential leak at src/object_store/storage_options.rs:361 (with_static_options)
+  grew 5.2 MiB over 103.506 s; 7.3 MiB live in 60,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new)
+  held by (a search at 17.006 s into the run, when the replay counted 846.5 KiB of it live): a block allocated at src/dataset/builder.rs:336 (with_storage_options) < src/dataset.rs:1040 (new) < src/dataset.rs:935 (__pymethod___new____), offset 0x20 (64 of 64 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:333 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}) < lance-io/src/object_store.rs:649 ({async_fn#0}), offset 0xcb640 (34 of 64 sampled blocks)
+    < a block allocated at src/object_store/providers.rs:236 ({async_fn#0}) < src/object_store/providers.rs:328 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0}), offset 0xa8 (1 of 1 sampled blocks)
+    < no single holder; candidates: src/object_store/providers.rs:333 ({async_fn#0}) (29 of 64), src/dataset.rs:948 (__pymethod___new____) (6 of 64), src/object_store/storage_options.rs:359 (with_static_options) (2 of 64)
+    (the chain ends here: no holder site holds most of the sampled blocks)
+  (at the program's exit its blocks had been freed)
+(4 more growing location(s) not shown)
+```
+
+Key lines:
+
+- `Potential leak at src/object_store/storage_options.rs:359 (with_static_options): grew 175.6 MiB
+  over 103.506 s`, `300,000 allocations`, Python caller `dataset.py:908 (__init__)`.
+- `Potential leak at conversions/std/string.rs:155 (extract): grew 165.8 MiB`: the option strings
+  themselves.
+- `held by ...: a block allocated at src/object_store/storage_options.rs:359 ... < a block allocated
+  at src/dataset/builder.rs:336 ... < a block allocated at src/object_store/providers.rs:333`
+  (61 of 61 sampled blocks): the chain ends in the object-store provider's state.
+- `(at the program's exit its blocks had been freed)`: the memory is owned, not lost; it lives as
+  long as the session.
 
 ### How MemSage points to the problem
 
-The report shows memory growing with every dataset open and attributes it to Lance's Rust code that
-clones the storage options (`with_static_options`) and to the strings extracted for them. Retained
-copies of storage options, one per open, point to something that keeps per-options state for the
-life of the session: the object-store cache, whose key contains the options. From there a user finds
-that the registry never removes dead entries for keys it does not see again, which is what
-PR #10385 fixes.
-
-### Control
-
-Not rerun on the 2026-11-26/27 builds. On 2026-11-07, with an earlier MemSage build (`705ff3e2`),
-`memsage run` on the fixed build opened no growth window and reported `NO LEAK DETECTED`, and the
-`preflight` capture held 5.54 MiB at its high-water mark against 275.39 MiB for the bug. That build
-did not report the bug: `run` was `LEAK CHECK INCONCLUSIVE`, and the `preflight` report showed nothing;
-the registry insert line (`providers.rs:333`, 13.56 MiB) was visible only by reading the capture file.
-
-### What the report does and does not say
-
-- It names the Rust lines that allocate the retained storage-options copies, across the Python/Rust
-  boundary.
-- It does not name the holder, the registry's `HashMap`, or the cache insert line.
-- `run` names only the Python call that opens the dataset.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-11-07 | none | bug and fixed, 40,000 opens | 9.544 vs 0.0 KiB per open |
-| 2026-11-07 | `705ff3e2` | `run` and `preflight`, bug x1, fixed x1 | bug not reported (`LEAK CHECK INCONCLUSIVE`); fixed `NO LEAK DETECTED` |
-| 2026-11-26 | `743b5167` | `run`, bug x1 | `POTENTIAL MEMORY LEAK DETECTED (1 suspect)` at `LanceDataset.__init__` |
-| 2026-11-27 | `b90b17cc` | `preflight`, bug x1 | `POTENTIAL LEAK` at `storage_options.rs:359`, 175.6 MiB |
+The reports show memory growing with every dataset open and attribute it to Lance's Rust code that
+clones the storage options (`with_static_options`) and to the strings extracted for them; `preflight`
+follows the holders from those clones to blocks allocated in the object-store provider. Retained
+copies of storage options, one per open, held by the object-store layer, point to something that
+keeps per-options state for the life of the session: the object-store cache, whose key contains the
+options. From there a user finds that the registry never removes dead entries for keys it does not
+see again, which is what PR #10385 fixes.

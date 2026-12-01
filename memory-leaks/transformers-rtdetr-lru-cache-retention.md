@@ -78,54 +78,211 @@ each model's weights to the GPU. `memsage preflight --torch` reported a `POTENTI
 
 ### How it was run
 
-One run of the bug per mode, on the training-step arm (build, one AdamW step, delete, per step).
+One run of the bug per mode, 2026-11-25, on the training-step arm (A5: build, one AdamW step, delete,
+per step) under the case's pacing wrapper, 5 s per step.
 
-| | `run --torch` | `preflight --torch` |
+| | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | `f686ae99` (2026-11-25) | a MemSage development build of 2026-11-25 |
+| MemSage build | `f686ae99` | a MemSage development build of 2026-11-25 |
 | Python | CPython 3.12.15 | CPython 3.12 (patch version not recorded) |
 | PyTorch | 2.11.0+cu130 | 2.11.0+cu130 |
 | Libraries | transformers at `c1bcac7a` | same |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `run --torch` (`f686ae99`): CUDA allocated bytes grew 165.7 MiB per step over steps 3-7, 163.5 MiB
-  of it at `modeling_utils.py:3679` (`to`).
-- `preflight --torch`: `POTENTIAL LEAK`, 170.9 MiB per step at `modeling_utils.py:3679`.
-- On 2026-10-28 (`run --torch`, MemSage build `03cf9a6a`, 3 bug runs): growth opened at step 7,
-  174,166,732 B per step, R² 1.00; the top surviving site was `modeling_utils.py:3679 to` with exactly
-  171,436,952 B in 770 blocks (one model's parameters and buffers), plus
-  `modeling_rt_detr_v2.py:1445 generate_anchors` (134,400 B) and
-  `:1003 build_2d_sinusoidal_position_embedding` (409,600 B), the cache's own result tensors. The
-  holder pass inspected 32 surviving blocks and named no root.
+`memsage run --torch --no-live` on build `f686ae99`, 2026-11-25, rendered afterwards with `memsage
+report`.
+
+```text
+memsage · torch · overhead not measured   holder pass paused 590 ms, collector 20.2 ms CPU/s, peak RSS 77.7 MiB
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH  outside-allocator memory not judged (reserved changing)
+CUDA allocated bytes grew 165.7 MiB per step over steps 3-7
+
+IMPACT
+  growth          165.7 MiB/step    rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       164.0 MiB         773 blocks allocated in step 9, not freed by step 10
+  growth share    101%              of the 162.0 MiB growth in step 9 (not freed ÷ growth)
+
+CPU MEMORY
+  host peak       2,224.6 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        2,785.8 MiB       highest allocated bytes observed during recorded step 12; includes the in-step
+                                    maximum
+  allocator peak  2,785.8 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   3,078.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  2,741.5 MiB       tracked requested bytes; step 12 in forward; steady 1,265.3 MiB in forward (steps
+                                    2-3), +1,476.2 MiB; startup 924.8 MiB in backward; 9 later steps 10% above the
+                                    steady peak or in another phase; batches during step 12 unknown (no batch from a
+                                    DataLoader was seen); peak moved 1 times, last backward -> forward at step 2; usage
+                                    layer (matched by order): live through step 3 1,990.2 MiB, held across steps 49.5
+                                    MiB, periodic transient 690.0 MiB; taken at 2,729.7 MiB, 11.8 MiB below the tracked
+                                    peak
+    PARAMETER     1,956.1 MiB       71% of the peak
+    ACTIVATION    733.2 MiB         27% of the peak
+    call site     1,956.1 MiB       PreTrainedModel.to:3679 <- <module>:72 <- <module>:23; PARAMETER; 71% of the peak;
+                                    copy at 2,729.7 MiB, 11.8 MiB below the peak
+    call site     171.9 MiB         relu:1723 (torch) <- RTDetrResNetBottleNeckLayer.forward:230 <-
+                                    RTDetrResNetStage.forward:267 <-; ACTIVATION; 6% of the peak
+    call site     102.3 MiB         relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
+                                    RTDetrResNetBottleNeckLayer.forward:227; ACTIVATION; 4% of the peak
+    call site     58.6 MiB          Conv2d._conv_forward:548 (torch) <- RTDetrV2ConvNormLayer.forward:835 <-
+                                    RTDetrV2RepVggBlock.for; ACTIVATION; 2% of the peak
+    call site     50.0 MiB          relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
+                                    RTDetrResNetEmbeddings.forward:112 <- R; ACTIVATION; 2% of the peak
+    other sites   390.8 MiB         14% of the peak
+  cuda:0 allocator at peak
+                  3,078.0 MiB       reserved; read at the boundary after step 12; allocated 2,576.0 MiB, active 2,576.0
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 502.0 MiB:
+                                    46.0 MiB in split blocks, 456.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  929.2 MiB         tracked requested bytes, not in the step peaks; setup 929.2 MiB (until the first
+                                    training signal; includes step 1's forward)
+    ACTIVATION    731.3 MiB         79% of setup's peak
+    PARAMETER     163.0 MiB         18% of setup's peak
+    TEMPORARY     26.2 MiB          3% of setup's peak
+    call site     171.9 MiB         relu:1723 (torch) <- RTDetrResNetBottleNeckLayer.forward:230 <-
+                                    RTDetrResNetStage.forward:267 <-; ACTIVATION; 18% of setup's peak; from step 1's
+                                    startup record (setup's peak)
+    call site     163.0 MiB         PreTrainedModel.to:3679 <- <module>:72 <- <module>:23; PARAMETER; 18% of setup's
+                                    peak
+    call site     102.3 MiB         relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
+                                    RTDetrResNetBottleNeckLayer.forward:227; ACTIVATION; 11% of setup's peak
+    call site     58.6 MiB          Conv2d._conv_forward:548 (torch) <- RTDetrV2ConvNormLayer.forward:835 <-
+                                    RTDetrV2RepVggBlock.for; ACTIVATION; 6% of setup's peak
+    call site     50.0 MiB          relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
+                                    RTDetrResNetEmbeddings.forward:112 <- R; ACTIVATION; 5% of setup's peak
+    other sites   383.3 MiB         41% of setup's peak
+  GPU peak baseline
+                  built             built at step 2: 6,502 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 90.3%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+EVIDENCE  observed
+  allocation site transformers-bug/transformers/modeling_utils.py:3679 to
+                  163.5 MiB/step    770 blocks
+  2 more recorded entries with --verbose; only the top recorded sites are kept
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+```
+
+Key lines:
+
+- `CUDA allocated bytes grew 165.7 MiB per step over steps 3-7` (`R² 1.00`), `773 blocks allocated in
+  step 9, not freed by step 10`: about one model's worth of tensors survives each step.
+- `allocation site transformers-bug/transformers/modeling_utils.py:3679 to`, `163.5 MiB/step`, `770
+  blocks`: the surviving bytes are the weights moved to the GPU.
+- `call site 1,956.1 MiB PreTrainedModel.to:3679 <- <module>:72`, `PARAMETER; 71% of the peak`:
+  parameters of deleted models make up most of the peak.
+
+### memsage preflight report
+
+`memsage preflight --torch` on a MemSage development build of 2026-11-25. This is what `preflight`
+printed when the program stopped, from the final snapshot on; the workload's own output and the
+interim report printed during training are left out.
+
+```text
+memsage · torch preflight · snapshot · process-1344816-08b0c91d9d96 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocated bytes grew 170.9 MiB per step over steps 3-7
+
+IMPACT
+  growth          170.9 MiB/step    rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       169.0 MiB         777 blocks allocated in step 8, not freed by step 9
+  growth share    96%               of the 177.0 MiB growth in step 8 (not freed ÷ growth)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      2,843.3 MiB       tracked peak 971.5 MiB at step 1 in backward; peak categories unavailable (no
+                                    recorded peak of step 1); the peak is the highest bytes at an analysed point on this
+                                    device; devices are never summed
+  cuda:0 outside the step
+                  952.0 MiB         tracked requested bytes, not in the step peaks; setup 952.0 MiB (until the first
+                                    training signal; includes step 1's forward)
+  optimizer       AdamW foreach (inferred)
+                                    configuration, not what executed
+
+EVIDENCE  observed
+  allocation site step 1 · transformers-rtdetr-lru-cache-retention/workloads/w0_rtdetr.py:89 in <module>, allocated by
+                  aten::zeros_like
+                  324.5 MiB (partial: partial from arming)
+                                    810 blocks, most often 1 KiB (368 of them); allocated since the recording started
+                                    before the first optimizer step, still live at the step-1 optimizer post-hook,
+                                    process-wide; partial from arming
+  6 more recorded entries with --verbose; only the top recorded sites are kept
+
+COVERAGE
+  GPU peak and allocation sites recorded
+  step changes need at least two analyzer snapshots
+  allocation sites measured for 1 steps; of the 1 kept in the record: 0 covered, 1 partial from arming, 0 not covered; 1
+  shown, 0 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+  lineage not collected (peak copies, copy checks, view pins, live storages); add --gpu-capture
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch paced.py <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <capture>
+preflight: POTENTIAL LEAK
+  Potential leak of GPU memory at transformers-bug/transformers/modeling_utils.py:3679 to: CUDA allocated bytes grew 170.9 MiB per step over steps 3-7 (pid 1344816)
+  Model bound automatically: RTDetrV2ForObjectDetection and AdamW (custom loop).
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 1 (rank 0): libcublas.so.13 16.3 MiB, libcudnn_graph.so.9 0.0 MiB.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+        libcudnn_graph.so.9 0.0 MiB in 4 allocations (no symbols)
+      Checked over 1 step, to process exit (1 min 51 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+  [pass] Parameters the optimizer never changed
+      Every judged parameter changed at its optimizer's steps (3588 parameter(s); 1272 could not be judged; 156 more never had a gradient and were not judged).
+      Checked over 1 step, to process exit (1 min 51 s).
+      Not checked: parameter updates — some parameters the optimizer holds never had a gradient, so whether they should have changed was not judged.
+      Not checked: parameter updates — some parameters had no sampled position with a non-zero gradient large enough not to round away.
+      note: held by the optimizer, with no gradient at any step: model.denoising_class_embed.weight, model.enc_output.0.weight, model.enc_output.0.bias and 153 more.
+  [pass] GPU memory freed only by garbage collection
+      No measured garbage collection freed GPU memory (floor 1.0 MiB); not every step of every process was measured.
+      Checked over 1 step, to process exit (1 min 51 s).
+      Not checked: GPU memory freed by garbage collection — the window did not end at a step, so MemSage ran no garbage collection there.
+      note: MemSage ran a garbage collection at every step boundary of the window (1 in all, 0.10 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 1621.2 MiB peak (root), complete
+c10 CPU and pinned allocations are also present in the host stream
+```
+
+Key lines:
+
+- `preflight: POTENTIAL LEAK` and `Potential leak of GPU memory at
+  transformers-bug/transformers/modeling_utils.py:3679 to: CUDA allocated bytes grew 170.9 MiB per
+  step over steps 3-7`.
+- `not freed 169.0 MiB 777 blocks allocated in step 8, not freed by step 9`: one model's parameters
+  and buffers per step.
 
 ### How MemSage points to the problem
 
-The report shows that, step after step, an amount equal to a whole model's weights survives, and
-that it was allocated where the model is moved to the GPU. A user who deletes the model each step
-sees that the deleted models are still alive. The earlier reports also list RT-DETR's
-`generate_anchors` and position-embedding results among the survivors, which points at the cached
-methods; checking their decorator shows an `lru_cache` keyed on `self`. Clearing that cache, or
-upgrading to a transformers release with PR #45922, releases the models.
-
-### Control
-
-Not rerun on the 2026-11-25 builds. On 2026-10-28 (MemSage build `03cf9a6a`, `run --torch`), the fixed
-commit was `no_sustained_growth` in 3 of 3 runs (6 windows, steps 3-12).
-
-### What the report does and does not say
-
-- It gives the per-step size of the retained memory and where it was allocated, with exact bytes.
-- It does not name the holder: the model is reachable only through the cache's dict key, which the
-  holder search does not traverse.
-- The site is transformers' `PreTrainedModel.to`, not the user's line that builds the model.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-10-28 | none | 22-run matrix | 22/22 valid, reproduced |
-| 2026-10-28 | `03cf9a6a` | `run --torch`, bug x3, fixed x3 | bug growth 3/3 at `modeling_utils.py:3679`; fixed no growth 3/3 |
-| 2026-11-25 | `f686ae99` | `run --torch`, bug x1 | 165.7 MiB/step, 163.5 MiB at `modeling_utils.py:3679` |
-| 2026-11-25 | development build | `preflight --torch`, bug x1 | `POTENTIAL LEAK`, 170.9 MiB/step |
+The reports show that, step after step, an amount equal to a whole model's weights survives, and that
+it was allocated where the model is moved to the GPU. A user who deletes the model each step sees that
+the deleted models are still alive, so something still references them. Searching RT-DETR v2's
+modeling code for what could keep `self` beyond its lifetime finds the cached methods: an `lru_cache`
+keyed on `self`. Clearing that cache, or upgrading to a transformers release with PR #45922, releases
+the models.

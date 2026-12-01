@@ -74,17 +74,16 @@ The fix lowers the peak by 819,986,432 B (782.0 MiB, 6.9%).
 
 **Reported.** One `memsage preflight --torch --gpu-capture` run of the bug decode named the redundant
 copy at the GPU peak: `peak copy aten::clone in WanResidualUpBlock`, 780.0 MiB of the 11,400.3 MiB peak,
-kind `duplicate`, a whole clone of a tensor also live at the peak, with neither written in place while
-the clone lived. The 780.0 MiB is what the fix saves (782.0 MiB). MemSage gives this as evidence to
-review, not as a finding: its verdict is `no findings`. Only the bug was run under MemSage, on a
-development build.
+a whole clone of a tensor also live at the peak, with neither written in place while the clone lived.
+MemSage gives this as evidence to review, not as a finding: its verdict is `no findings`. It runs on
+a development build.
 
 ### How it was run
 
-`memsage preflight --torch --gpu-capture` of the bug decode, one launch, then `memsage report --json`.
-Run on a MemSage development build (`fa631ba8`), before the change that adds the `duplicate` peak-copy
-kind merged on 2026-11-29; before that change `aten::clone` was not a peak-copy kind at all. Neither
-the build before it nor the merged build was run on this case.
+`memsage preflight --torch --gpu-capture` of the bug decode, one launch, 2026-11-29 (UTC), then
+`memsage report --json` on the capture. Run on a MemSage development build (`fa631ba8`), before the
+change that adds the `duplicate` peak-copy kind merged on 2026-11-29; before that change `aten::clone`
+was not a peak-copy kind at all. `memsage run` was not run.
 
 | | |
 |---|---|
@@ -94,24 +93,85 @@ the build before it nor the merged build was run on this case.
 | Libraries | diffusers `08d69774`, Triton 3.5.1 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
+
+Not run for this case.
+
+### memsage preflight report
+
+`memsage preflight --torch --gpu-capture` on development build `fa631ba8`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`).
 
 ```text
+preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)
+[...]
+GPU preflight process-129271-aa38ca07d1fc: measured 
+  Allocation sites (fixed window, process-wide allocator births):
+    allocation sites measured for 0 steps; of the 0 kept in the record: 0 covered, 0 partial from arming, 0 not covered; 0 shown, 0 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+    note: coverage assumes memsage's allocator-history settings stayed in place between boundaries
+    note: another thread allocating during a snapshot can move a block to the next step
+    Allocation sites, not holders: where the bytes were allocated, not what keeps them alive.
+  GPU 0: peak 11,954,087,040 B; final 0 B
+  Final categories: 
+  Process native aggregate (all devices, not per device): CUDA allocations=2,974, frees=2,974, dropped=0, unmatched=0, incomplete=0; spool drops 0; budget exhausted False
+  Live storage cut: measured
+    GPU 0: 0 observed live storages; 0 B backing
+    Full inventory: <capture>/training/process-129271-aa38ca07d1fc/live-storage.json
+  Details: <capture>/training/process-129271-aa38ca07d1fc/analysis.json
+  (reported while the target was still training; the final report is written when it exits)
+memsage · torch preflight · snapshot · process-129271-aa38ca07d1fc · overhead not measured
+────────────────────────────────────────────────────────────────────────────
 NO VERDICT  fixed --steps window
+Fewer than two analyzer snapshots; no step comparison
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
   GPU 0 peak      11,400.3 MiB      at the peak: ACTIVATION 7,511.5 MiB, PARAMETER 2,688.2 MiB, INTERMEDIATE 1,198.9
+                                    MiB, INPUT 1.7 MiB; highest categorized bytes at an analysed point on this device;
+                                    devices are never summed
+
+EVIDENCE  observed
   peak copy       aten::clone in WanResidualUpBlock
                   780.0 MiB         GPU 0 peak: 1 copy of tensors also live at the peak (780.0 MiB of 11,400.3 MiB)
                                     a whole clone of a tensor also live at the peak, and neither was written in place
                                     while the clone lived; review whether it is needed: where the copy is only read, the
                                     tensor itself would do
+
+COVERAGE
+  step changes need at least two analyzer snapshots
+  allocation sites measured for 0 steps; of the 0 kept in the record: 0 covered, 0 partial from arming, 0 not covered; 0
+  shown, 0 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch workload.py <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <capture>/training
+preflight: no findings, but the model checks did not run
+  Not checked: the model checks (LoRA setup, optimizer membership, update eligibility, phase memory, sharding, GPU sharing, requested optimizations, dead references, storage lifetimes, generation engine sleep, GPU memory outside the PyTorch allocator, parameter updates) — no model was bound: the program stepped no PyTorch optimizer on its main thread, ran no Hugging Face Trainer.train(), and did not call session.bind(...).
+  [skip] GPU memory outside the PyTorch allocator
+      GPU memory outside the PyTorch allocator could not be judged.
+      Checked over 0 steps, to process exit.
+      Not checked: GPU memory outside the PyTorch allocator — no model or optimizer was bound, so no step was observed.
+      note: Each rank's evidence is in --json.
+  [skip] 1 check not decided (why: --json): Parameters the optimizer never changed
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 2785.1 MiB peak (root), complete
+c10 CPU and pinned allocations are also present in the host stream
 ```
 
-- The JSON report has one peak-copy group: operator `aten::clone`, kind `duplicate`, module
-  `WanResidualUpBlock`, 817,889,280 B, 1 allocation.
-- MemSage's peak (the highest categorized bytes at an analysed point) is 11,954,087,040 B; the
-  workload's own `max_memory_allocated` in a separate run without MemSage is 0.1% higher.
-- The report ends `preflight: no findings, but the model checks did not run` (no model or optimizer is
-  bound; the decode takes no optimizer step).
+Key lines:
+
+- `peak copy       aten::clone in WanResidualUpBlock` / `780.0 MiB`: the redundant clone, its operator, module and size; `memsage report --json` records it as one group of kind `duplicate`, 817,889,280 B, 1 allocation.
+- `a whole clone of a tensor also live at the peak, and neither was written in place while the clone lived`: the copy is only read, so the source would do.
+- `GPU 0 peak      11,400.3 MiB`: the copy is live at the decode's peak (`GPU 0: peak 11,954,087,040 B`).
+- `preflight: no findings, but the model checks did not run`: the clone is evidence, not a finding; no model or optimizer is bound in a decode.
 
 ### How MemSage points to the problem
 
@@ -119,25 +179,3 @@ The report names the operator (`aten::clone`), the module (`WanResidualUpBlock`)
 copy that is live at the peak next to its source, and says that neither was written while the copy
 lived, so the source itself would do. A user opening the block's `forward` finds `x_copy = x.clone()`
 read only by the shortcut, which is exactly the upstream fix: `x_copy = x`.
-
-### Control
-
-Not run. The fixed tree was not run under MemSage, so there is no MemSage result showing the evidence
-disappears with the fix.
-
-### What the report does and does not say
-
-- It names the copy, its module and its size at the peak, and tells the user to review whether it is
-  needed.
-- It is a review prompt, not a finding; the verdict is `no findings`.
-- It does not name the source line; the module is the pointer.
-- Not run: the fixed tree, `memsage run`, other torch versions, the report's shapes and released
-  weights, Qwen-Image-2.1.
-
-### Verification record
-
-| Run | Launches | Outcome |
-|---|---|---|
-| Bug and fixed tree without MemSage | - | reproduced: 782.0 MiB lower with the fix, identical frames |
-| Bug under `preflight --torch --gpu-capture` (build `fa631ba8`) | 1 | `aten::clone in WanResidualUpBlock`, 780.0 MiB, `duplicate`, shown as evidence |
-| Fixed tree under MemSage | 0 | not run |

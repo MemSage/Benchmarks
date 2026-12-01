@@ -72,37 +72,122 @@ Without MemSage, 3 repeats per variant (bug 6/6, control 6/6, identical across r
 
 **Reported.** Under `memsage preflight --torch`, the optimizer-membership check (E11) warns on the
 buggy PEFT that exactly the intended adapter's `lin.lora_A.other.weight` and
-`lin.lora_B.other.weight` are trainable but in no optimizer group. On the fix commit and on 0.21.0
-E11 passes with coverage measured.
+`lin.lora_B.other.weight` are trainable but in no optimizer group (outcome `missing`, coverage
+measured), on the fix parent and on the 0.20.0 release.
 
 ### How it was run
 
 `memsage preflight --torch` with a training-intent contract that requires exactly the two `other`
-LoRA weights to be in one complete optimizer, then `memsage report --json`. The October runs used
-the earlier command form (`preflight run --checks E11`). CPU only.
+LoRA weights to be in one complete optimizer, then `memsage report --json`. The October 15-16 runs
+used the earlier command form (`preflight run --checks E11`). CPU only.
 
 | | |
 |---|---|
 | MemSage | 1.19.3, MemSage build `e88efde6` (2026-10-25); MemSage build `16704b9f` (packaged runs, 2026-10-16) |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
-| Libraries | PEFT fix parent `15c0feda` and 0.20.0 (bug), fix commit `fe85c550` and 0.21.0 (control); transformers 5.17.0, accelerate 1.15.0 |
+| Libraries | PEFT fix parent `15c0feda` and 0.20.0 (bug), fix commit `fe85c550` and 0.21.0 (fixed); transformers 5.17.0, accelerate 1.15.0 |
 | Hardware | CPU only, Intel Core Ultra 9 285K |
 
-### What MemSage reported on the bug
+### memsage run report
 
-E11 in the JSON report on the fix parent (rendered summary as recorded):
+Not run for this case.
 
-```text
-E11_OPTIMIZER_MEMBERSHIP: WARN (coverage measured)
-  missing: lin.lora_A.other.weight, lin.lora_B.other.weight
-           (requires_grad=true, optimizer_group_count=0; report entry from sample 1:
-            gradient_arrival_observed=false)
-final raw sample (sample 4, microsteps 5): both missing parameters gradient_arrival_observed=true,
-           last_gradient_microstep=5, gradient_arrival_missing_count=2
+### memsage preflight report
+
+MemSage build `e88efde6`, 2026-10-25, `memsage preflight --training` (the earlier name of
+`--torch`), one launch on the PEFT fix parent `15c0feda`. Only the JSON report was kept; the
+rendered text report was not. From `memsage report --json`: the status of every check, then E11
+with its outcome and its two missing entries (process and scope bookkeeping left out).
+
+```json
+{
+  "verdict": "warn",
+  "checks": [
+    {"id": "sequence_truncation", "status": "skip", "coverage_state": "inconclusive", "message": "Truncation was not checked: no comparable observations."},
+    {"id": "lora_targets", "status": "skip", "coverage_state": "inconclusive", "message": "LoRA targets were not checked; base weights not quantized (plain fp32, 0.3 KiB)."},
+    {"id": "E11_OPTIMIZER_MEMBERSHIP", "status": "warn", "coverage_state": "measured", "message": "Optimizer membership gaps were observed on 2 retained parameter/rank entries."},
+    {"id": "E9_UPDATE_ELIGIBILITY", "status": "skip", "coverage_state": "inconclusive", "message": "Update eligibility was not checked."},
+    {"id": "sharding_redundancy", "status": "skip", "coverage_state": "not_checked", "message": "No sharding claim: the run is not sharded."},
+    {"id": "phase_memory", "status": "pass", "coverage_state": "partial", "message": "Phase memory was measured; no comparable regression was established."},
+    {"id": "cuda_oom", "status": "skip", "coverage_state": "inconclusive", "message": "B8 could not confirm its window: closed_before_exit Note: Torch 2.9.1+cpu is not among B8's tested versions (2.14.1+cu130)."}
+  ],
+  "E11_OPTIMIZER_MEMBERSHIP": {
+    "status": "warn",
+    "coverage_state": "measured",
+    "message": "Optimizer membership gaps were observed on 2 retained parameter/rank entries.",
+    "remedy": "Create the optimizer after the trainable parameters are final (for PEFT: after load_adapter/set_adapter), or add these parameters to it.",
+    "evidence": {
+      "outcome": "missing",
+      "missing": [
+        {
+          "adapters": [],
+          "alias_count": 1,
+          "aliases": ["lin.lora_A.other.weight"],
+          "dtype": "torch.float32",
+          "equivalent_update_declared": false,
+          "gradient_arrival_observed": false,
+          "last_gradient_microstep": null,
+          "latest_gradient_arrival_observed": true,
+          "latest_gradient_microstep": 5,
+          "logical_bytes": 64,
+          "microsteps": 0,
+          "module": "lin.lora_A.other",
+          "name": "lin.lora_A.other.weight",
+          "numel": 16,
+          "optimizer_group_count": 0,
+          "optimizer_groups": [],
+          "phase": "train",
+          "rank": 0,
+          "requires_grad": true,
+          "role": "base",
+          "sample_index": 1,
+          "shape": [2, 8]
+        },
+        {
+          "adapters": [],
+          "alias_count": 1,
+          "aliases": ["lin.lora_B.other.weight"],
+          "dtype": "torch.float32",
+          "equivalent_update_declared": false,
+          "gradient_arrival_observed": false,
+          "last_gradient_microstep": null,
+          "latest_gradient_arrival_observed": true,
+          "latest_gradient_microstep": 5,
+          "logical_bytes": 64,
+          "microsteps": 0,
+          "module": "lin.lora_B.other",
+          "name": "lin.lora_B.other.weight",
+          "numel": 16,
+          "optimizer_group_count": 0,
+          "optimizer_groups": [],
+          "phase": "train",
+          "rank": 0,
+          "requires_grad": true,
+          "role": "base",
+          "sample_index": 1,
+          "shape": [8, 2]
+        }
+      ],
+      "missing_count_across_rank_reports": 2,
+      "samples": 8
+    }
+  }
+}
 ```
 
-The same finding was reported on the 0.20.0 release.
+Key lines:
+
+- `"E11_OPTIMIZER_MEMBERSHIP": "warn"`, coverage `measured`: "Optimizer membership gaps were
+  observed on 2 retained parameter/rank entries."; the only check that warns.
+- `"outcome": "missing"` with `lin.lora_A.other.weight` and `lin.lora_B.other.weight`, each
+  `"requires_grad": true` and `"optimizer_group_count": 0`: the adapter the user loaded with
+  `is_trainable=True` is trainable but in no optimizer.
+- `"latest_gradient_arrival_observed": true`, `"latest_gradient_microstep": 5`: both received
+  gradients through step 5 (the entry itself is from sample 1, at bind, before any backward, hence
+  `"gradient_arrival_observed": false`).
+- `"lora_targets": "skip"`: E8 could not judge this PEFT version (its matcher supports only 0.18.1
+  and 0.21.0).
 
 ### How MemSage points to the problem
 
@@ -112,33 +197,3 @@ parameters the user asked to train, the report points at the step between loadin
 building the optimizer; checking `requires_grad` right after `load_adapter` shows the requested
 adapter frozen and `default` trainable. The fix is a PEFT version with PR #3495 (0.21.0); in the
 buggy versions the problem is masked when `set_adapter` is called before the optimizer is built.
-
-### Control
-
-On the fix commit and on 0.21.0, E11 passes (outcome `covered`) with coverage measured, in every
-launch.
-
-### What the report does and does not say
-
-- It names the two intended parameters, says they are trainable and in no optimizer group, and
-  (in the final raw sample) that they received gradients. It does not say that the declared-frozen
-  `default` adapter was made trainable instead, and it does not name `inject_adapter`.
-- The report entry is rendered from MemSage's first sample, taken at bind before any backward, so
-  the report itself shows `gradient_arrival_observed=false`; the later gradient arrival is only in
-  the final raw sample.
-- E8 (LoRA setup) could not assess this bug: its PEFT matcher supports only tested versions (0.21.0,
-  0.18.1), and no buggy variant is one of them, so E8 skipped on the bug.
-- E11 reports parameter metadata, not memory.
-
-### Verification record
-
-| Date | MemSage build | Launches | Outcome |
-|---|---|---|---|
-| 2026-10-15 | pre-packaging harness | fix parent x3, 0.20.0 x1; fix commit x3, 0.21.0 x1 | E11 warns `missing` (exactly the two `other` weights) on every bug launch; passes on every control launch |
-| 2026-10-16 | `16704b9f`, fresh setup | 14 launches over the four variants | same outcomes |
-| 2026-10-25 | `e88efde6`, `memsage preflight --torch` | one per variant (four) | E11 warns on the fix parent and 0.20.0; passes on the fix commit and 0.21.0 |
-| 2026-11 (results index of 2026-11-22) | `bb435e6aa` | 1 bug, 1 control | same outcome; the CPU control passes only with a MemSage development change; not in the case's validation record |
-
-A first E11 attempt on 2026-10-15 was stopped because the harness never closed the MemSage session;
-it is kept as negative evidence and not counted. Workload observations under MemSage were identical
-to those without it.

@@ -70,81 +70,101 @@ Both differences are 536,870,912 B (512 MiB), the parameter bytes.
 
 **Reported.** `memsage run --torch` measured the exact peak, 2,560.0 MiB, placed it in backward, and
 listed FSDP's unshard copy as a call site of its own: `FSDPParam.init_all_gather_outputs:841`,
-512.0 MiB, which is the size of all the parameters. It gives no warning: one run does not show that a
-peak is too high, so the waste is established by comparison with the unwrapped control (2,048.0 MiB).
+512.0 MiB, which is the size of all the parameters. It raises no finding (`NO SUSTAINED GROWTH`): it
+names where the memory is, not that the copy is redundant.
 
 ### How it was run
 
-`memsage run --torch` on the bug, one launch, 2026-11-25. An earlier verification on 2026-11-10 with
-an older build ran the bug and the control three times each.
-
-| | 2026-11-25 run | 2026-11-10 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis) | `95c86a8d` (1.0.0, MemScope analysis) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
-| Libraries | Triton 3.8.0 | Triton 3.8.0 |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | NVIDIA RTX PRO 4500 Blackwell, 32 GB |
-
-### What MemSage reported on the bug
-
-2026-11-25 (build `30fe9325`):
+`memsage run --torch` on the bug, one launch, 2026-11-25, then `memsage report` on the capture.
+`memsage preflight` was not run. An earlier verification on 2026-11-10 (build `95c86a8d`, three
+launches) gave the same peak and phase, but charged the copies to the user's forward line (`run:71`)
+rather than to FSDP.
 
 | | |
 |---|---|
-| GPU peak | 2,560.0 MiB, equal to `torch.cuda.max_memory_allocated()` |
-| Phase | backward |
-| Unshard copy | `FSDPParam.init_all_gather_outputs:841`, 512.0 MiB |
+| MemSage build | `30fe9325` (1.0.0, MemScope analysis) |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | Triton 3.8.0 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-On 2026-11-10 (build `95c86a8d`) the same peak and phase were reported, but the copies were charged
-to the user's forward line rather than to FSDP:
+### memsage run report
+
+`memsage run --torch` on build `30fe9325`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 22.2 ms CPU/s, peak RSS 78.9 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       1,488.8 MiB       highest resident memory of the training process
+
+GPU MEMORY
   GPU peak        2,560.0 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  2,560.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   3,074.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   2,560.0 MiB       tracked requested bytes; step 1 in backward; steady 2,560.0 MiB in backward (steps
-                                    2-3), 0 MiB; startup 2,560.0 MiB in backward
-    call site     1,568.0 MiB       run:71 <- run:71 <- main:115; 61% of the peak; from step 1's startup peak
-    call site     512.0 MiB         run:63 <- run:71 <- main:115; 20% of the peak
-    call site     128.0 MiB         run:66 <- run:71 <- main:115; 5% of the peak
-    other sites   352.0 MiB         14% of the peak
+                                    2-3), 0 MiB; startup 2,560.0 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
+    ACTIVATION    1,504.0 MiB       59% of the peak
+    INPUT         704.0 MiB         27% of the peak
+    INTERMEDIATE  320.0 MiB         12% of the peak
+    AUTOGRAD      32.0 MiB          1% of the peak
+    call site     1,056.0 MiB       Linear.forward:134 (torch) <- run:71 <- run:71 <- main:115; ACTIVATION; 41% of the
+                                    peak; from step 1's startup peak
+    call site     512.0 MiB         FSDPParam.init_all_gather_outputs:841 (torch) <- run:71 <- run:71 <- main:115;
+                                    ACTIVATION 448.0 MiB + INPUT 64.0 MiB; 20% of the peak
+    call site     512.0 MiB         FSDPParam._init_sharded_param:340 (torch) <- run:63 <- run:71 <- main:115; INPUT;
+                                    20% of the peak
+    call site     224.0 MiB         MmBackward0 ← Linear.forward:134 (torch) <- run:71 <- run:71 <- main:115;
+                                    INTERMEDIATE 192.0 MiB + AUTOGRAD 32.0 MiB; 9% of the peak
+    call site     128.0 MiB         run:66 <- run:71 <- main:115; INPUT; 5% of the peak
+    other sites   128.0 MiB         5% of the peak
+  cuda:0 allocator at peak
+                  3,074.0 MiB       reserved; read at the boundary after step 1; allocated 1,216.0 MiB, active 1,216.0
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 1,858.0 MiB:
+                                    0 MiB in split blocks, 1,858.0 MiB other; outside the PyTorch allocator ~394.0 MiB
+                                    (target-process NVML, sampled 0.1 s later)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  2,208.0 MiB       tracked requested bytes, not in the step peaks; setup 2,208.0 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 2,560.0 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 79 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 98.4%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
 
-`run:71` is `out = model(x)`; it held 1,568.0 MiB against 1,056.0 MiB in the control.
+Key lines:
+
+- `GPU peak        2,560.0 MiB`: the exact peak, equal to `torch.cuda.max_memory_allocated()`.
+- `step 1 in backward`: the peak is in backward, when the unsharded parameters are in use.
+- `call site     512.0 MiB         FSDPParam.init_all_gather_outputs:841`: FSDP's unshard buffer, the size of all the parameters.
+- `call site     512.0 MiB         FSDPParam._init_sharded_param:340`: the sharded parameters themselves; the two equal sites show a second, full copy of the parameters.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
 The report puts the backward peak next to a 512.0 MiB site inside FSDP's unshard,
-`FSDPParam.init_all_gather_outputs`. A user who knows the model has 512 MiB of parameters sees that
-FSDP allocates a second, parameter-sized buffer at unshard, although `replicate()` has nothing to
+`FSDPParam.init_all_gather_outputs`, of the same size as the sharded parameters
+(`FSDPParam._init_sharded_param`, 512.0 MiB). A user who knows the model has 512 MiB of parameters sees
+that FSDP allocates a second, parameter-sized buffer at unshard, although `replicate()` has nothing to
 gather. That leads straight to the question the upstream fix answers: the unsharded parameter should
 be a view of the shard, not a copy.
-
-### Control
-
-The control was not rerun on 2026-11-25. On 2026-11-10 (build `95c86a8d`, 3 launches) MemSage reported
-the control's peak exactly, 2,048.0 MiB, also in backward, with `run:71` at 1,056.0 MiB (52%) and the
-`.cuda()` line at 512.0 MiB. Neither report names a finding; both carry the badge
-`NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- It gives the exact peak, its phase, and (with the newer build) FSDP's unshard site holding the
-  parameter-sized 512 MiB.
-- It does not say that the memory is a redundant copy of the parameters, or that it should be a view.
-- Both variants peak in backward, so the phase does not separate them; the extra memory shows only by
-  comparing the bug's peak with the control's.
-- In one exploratory launch before the 2026-11-10 verification, every call site was listed as
-  unresolved (peak and phase unchanged).
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-10 | `95c86a8d` | bug without MemSage x3, control without MemSage x3 | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `95c86a8d` | bug under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-10 | `95c86a8d` | control under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak in backward; unshard site named |

@@ -82,79 +82,194 @@ errors.
 ### Verdict
 
 **Reported.** `memsage preflight --torch` reports `POTENTIAL LEAK` of GPU
-memory at `allocator.py:164` and names the holder: the closure
+memory at `allocator.py:164`, names the closure
 `TpModelWorker.forward_batch_generation.sample_batch_func` (via
-`forward_batch.out_cache_loc`), and shows that one garbage collection frees
-613.5 MiB, which points at the reference cycle. `memsage run` reports
-`PERSISTENT GROWTH` at `allocator.py:164 TokenToKVPoolAllocator.free`: the
-memory's allocation site, not the cycle. On an earlier build, `memsage run
---torch` reported no sustained growth on the PR #20697 control.
+`forward_batch.out_cache_loc`) as a holder, and shows that one garbage
+collection freed 613.5 MiB, which points at the reference cycle. `memsage run`
+reports `PERSISTENT GROWTH` at `allocator.py:164 TokenToKVPoolAllocator.free`:
+the memory's allocation site, not the cycle.
 
 ### How it was run
 
 Both modes wrapped the real `python -m sglang.launch_server` with the case's
 flags and grammar-guided (`structural_tag`) requests; buggy program only.
 
+- `memsage run --no-live`: 2026-11-27, MemSage build `0c1c08c7`, 2,000 requests, 0 errors. The driver ended the server with SIGKILL, which is why the report's headline reads `KILLED`.
 - `memsage preflight --torch --seconds 420`: 2026-11-29, MemSage build `3869a5e0`, 420 requests.
-- `memsage run`: 2026-11-27, MemSage build `0c1c08c7`, 2,000 requests, 0 errors (not rerun on `3869a5e0`).
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` (preflight), `0c1c08c7` (run), `f6c62773` (run on bug and control) |
+| MemSage build | `0c1c08c7` (run), `3869a5e0` (preflight) |
 | Python | 3.12.8 |
 | PyTorch | 2.8.0+cu128 |
 | SGLang | 0.5.4.post1 |
 | Model | Qwen2.5-0.5B-Instruct, one GPU |
 | GPU | one RTX PRO 4500 Blackwell (32 GB) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`memsage preflight --torch` (`3869a5e0`, 2026-11-29):
+`memsage run --no-live` on build `0c1c08c7`, 2026-11-27 (no `--torch`); the
+`memsage report` rendering of the capture, in full.
 
-- `POTENTIAL LEAK` (GPU) at `allocator.py:164`.
-- Holder: the closure `TpModelWorker.forward_batch_generation.sample_batch_func`
-  (via `forward_batch.out_cache_loc`), 106.9 MiB, reaching 31 of 32 inspected blocks.
-- One collection freed 613.5 MiB, 585.9 MiB of it allocated at `allocator.py:164`.
-- `0c1c08c7` (2026-11-27) gave the same holder: 103.4 MiB, reaching 30 of 32
-  inspected of 159 surviving blocks (53 containers share this name); one
-  collection freed 409.8 MiB (7,899.3 to 7,489.5 MiB allocated), 302.5 MiB of
-  it from `allocator.py:164`.
+```text
+memsage · run · overhead not measured   collector 56.5 ms CPU/s, peak RSS 65.6 MiB
+────────────────────────────────────────────────────────────────────────────
+KILLED  no OOM kill counted in cgroup:/user.slice/user-1001.slice/session-6.scope during the last binding
+The target was killed by SIGKILL
 
-`memsage run` (`0c1c08c7`, 2026-11-27): `PERSISTENT GROWTH`, 4.7 MiB/s over
-windows 3-11 (R² 1.00), at `allocator.py:164 TokenToKVPoolAllocator.free`,
-510.3 MiB in 158 blocks. That line allocates the free-slot tensor that
-`out_cache_loc` is a view of.
+CPU MEMORY
+  host peak       50,747.7 MiB      highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/session-6.scope, now 45,443.6 MiB; no cgroup limit
+                                    recorded
+  /dev/shm        31.5 MiB          17 files this job maps or holds (16 unlinked, size unknown); mount 0% of 62,919.3
+                                    MiB used
+
+WINDOWS
+  windows         5 opened          2 deferred
+  results         4 retained        0 evicted
+  window 1        host_growth       sites ok
+  window 2        host_growth       sites ok
+  window 3        host_growth       holders ok, sites ok
+  window 4        host_growth       no result
+  window 5        host_growth       no result
+  window 3 site 1 1.8 MiB           all_reduce
+                                    (torch/distributed/distributed_c10d.py:2924) <-
+                                    _exception_logger.<locals>.wrapper
+                                    (torch/distributed/c10d_logger.py:81) (estimated from samples)
+  window 3 site 2 1.0 MiB           GrammarMatcher.__init__
+                                    (xgrammar/matcher.py:217) <- XGrammarGrammar.copy
+                                    (sglang/srt/constrained/xgrammar_backend.py:118)
+  window 3 site 3 0.3 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:488) <-
+                                    ExtensionFileLoader.exec_module (<frozen importlib._bootstrap_external>:1301)
+  window 3 site 4 0.3 MiB           SchedulerOutputProcessorMixin.process_batch_result_decode
+                                    (sglang/srt/managers/scheduler_output_processor_mixin.py:266) <-
+                                    Scheduler.process_batch_result
+                                    (sglang/srt/managers/scheduler.py:2014)
+  window 3 site 5 0.3 MiB           alloc_for_decode
+                                    (sglang/srt/mem_cache/common.py:455) <-
+                                    ScheduleBatch.prepare_for_decode
+                                    (sglang/srt/managers/schedule_batch.py:1554) (estimated from samples)
+
+BIG ALLOCATIONS
+  threshold       16.0 MiB          6 native processes reported
+  pid 82141       peak 0 MiB        nvidia-smi; nothing surviving at exit; 0 finished
+  pid 82495       peak 0 MiB        file; nothing surviving at exit; 0 finished
+  pid 82609       peak 0 MiB        <venv>/lib/py…; nothing surviving at exit; 0 finished
+  pid 82611       peak 0 MiB        <venv>/lib/py…; nothing surviving at exit; 0 finished
+  pid 82613       peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+  pid 82668       peak 0 MiB        ninja; nothing surviving at exit; 0 finished
+  no report       0 processes       killed, ended by _exit(), statically linked, or started without the preload; 8
+                                    observed processes not checked
+
+PROCESSES
+  root            pid 82060         killed by signal 9
+  joined          7 processes       7 lost
+  forks           at least 72 not captured
+                                    forked children of joined processes, which are not observed
+  unconnected     72 processes      descendants that never joined (forked children, non-Python processes), sampled from
+                                    /proc; peak RSS together 30,014.4 MiB
+
+PROCESS  python (pid 82185)
+PERSISTENT GROWTH  evidence covers an observed prefix through step unavailable
+CUDA allocation floor growth opened over windows 3-11; latest recorded rate 4.7 MiB/s
+
+IMPACT
+  growth          4.7 MiB/s         CUDA allocation floor, 10 s windows 3-11, R² 1.00; latest recorded rate
+  not freed       519.9 MiB         allocated in the last 110 s, not freed for 5 s or more (estimated from samples)
+  collections     15                covered collections observed while it grew (full collections, automatic and
+                                    explicit)
+
+GPU MEMORY
+  allocator peak  8,229.8 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   8,430.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+
+EVIDENCE  observed
+  allocation site srt/mem_cache/allocator.py:164 TokenToKVPoolAllocator.free
+                  510.3 MiB         158 blocks
+  2 more recorded entries with --verbose; only the top recorded sites are kept
+
+NEXT
+  → inspect the host and process detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+```
+
+Key lines:
+
+- `PROCESS  python (pid 82185)` / `PERSISTENT GROWTH`: the scheduler's CUDA allocation floor grows at 4.7 MiB/s over windows 3-11 (R² 1.00).
+- `allocation site srt/mem_cache/allocator.py:164 TokenToKVPoolAllocator.free`, 510.3 MiB in 158 blocks: the line that allocates the free-slot tensor `out_cache_loc` is a view of. It names the memory, not the cycle that keeps it.
+- `KILLED ... SIGKILL` is the driver stopping the server after the load, not the bug.
+
+### memsage preflight report
+
+`memsage preflight --torch --seconds 420` on build `3869a5e0`, 2026-11-29: the
+verdict lines and the scheduler's section. Cut: the sections of the six other
+processes (each `UNAVAILABLE` or without GPU findings), the process table and
+the per-process host analyses.
+
+```text
+preflight: POTENTIAL LEAK
+  Potential leak at include/alloc.h:134 (ncclResult_t ncclCallocDebug<ncclGroupJob>(ncclGroupJob**, unsigned long, char const*, int)): grew 988.6 KiB over 126.132 s, before 210.263 s idle (pid 516122)
+  Potential leak of GPU memory at srt/mem_cache/allocator.py:164 TokenToKVPoolAllocator.free: CUDA allocation floor growth opened over windows 5-13; latest recorded rate 4.7 MiB/s (pid 516122)
+
+[...]
+
+memsage · torch preflight · snapshot · process-516122-0fd620f7f4a3 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocation floor growth opened over windows 5-13; latest recorded rate 4.7 MiB/s
+
+IMPACT
+  growth          4.7 MiB/s         CUDA allocation floor, 10 s windows 5-13, R² 1.00; latest recorded rate
+  not freed       131.3 MiB         allocated in the last 335 s, not freed for 5 s or more (estimated from samples)
+  freed by a gc   613.5 MiB         GPU memory one garbage collection freed, 585.9 MiB of it allocated at
+                                    srt/mem_cache/allocator.py:164 TokenToKVPoolAllocator.free; allocated memory 8,099.9
+                                    MiB -> 7,486.4 MiB, at knobs.py:70 <lambda>
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  cuda:0 outside the step
+                  8,108.6 MiB       tracked requested bytes, not in the step peaks; setup 8,108.6 MiB
+
+EVIDENCE  observed
+  allocation site srt/mem_cache/allocator.py:164 TokenToKVPoolAllocator.free
+                  125.0 MiB         37 blocks
+  holder          sglang.srt.managers.tp_worker.TpModelWorker.forward_batch_generation.sample_batch_func.forward_batch.out_cache_loc
+                  106.9 MiB         closure; reaches 31 of 32 inspected of 51 surviving blocks
+                                    53 distinct containers share this name; not watched
+  4 more recorded entries with --verbose; only the top recorded sites are kept
+
+COVERAGE
+  No GPU training capture (segmented_spool_uncertified)
+  step changes unavailable (unavailable: segmented_spool_uncertified)
+  allocation sites partial (allocator_history_ownership_unverified)
+  allocator history may still be on in this process (memsage could not verify it was its own to turn off)
+  allocation sites measured for 0 steps; of the 0 kept in the record: 0 covered, 0 partial from arming, 0 not covered; 0
+  shown, 0 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+  lineage not collected (peak copies, copy checks, view pins, live storages); add --gpu-capture
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+
+[...]
+```
+
+Key lines:
+
+- `Potential leak of GPU memory at srt/mem_cache/allocator.py:164 TokenToKVPoolAllocator.free ... (pid 516122)`: the scheduler's GPU growth, at the free-slot allocation.
+- `freed by a gc   613.5 MiB ... 585.9 MiB of it allocated at srt/mem_cache/allocator.py:164`: the memory is released by a garbage collection, so it is kept by a reference cycle.
+- `holder ... sample_batch_func.forward_batch.out_cache_loc`, 106.9 MiB, a closure reaching 31 of 32 inspected blocks: the delayed-sampling closure that forms the cycle. `53 distinct containers share this name; not watched`: it is read from inspected blocks, not a proven path to all of the growth.
+- The `ncclCallocDebug` line (988.6 KiB) is unrelated to this bug.
 
 ### How MemSage points to the problem
 
-A user sees GPU growth at `allocator.py:164 TokenToKVPoolAllocator.free` held by the closure `TpModelWorker.forward_batch_generation.sample_batch_func` (via `forward_batch.out_cache_loc`), and that one garbage collection frees most of it. Memory that a collection frees, held by a closure, points to a reference cycle through that closure: the delayed-sampling function stored on the batch result. That leads to the fix of clearing `batch_result.delay_sample_func` after use, the one line of PR #20697 that alone stops the growth.
-
-### Control
-
-- Not run under MemSage on `3869a5e0` or `0c1c08c7`.
-- On MemSage build `f6c62773` (2026-11-23), `memsage run --torch`, one launch
-  per arm: the PR #20697 control gave `NO SUSTAINED GROWTH` ("No sustained CUDA
-  growth over 25 time windows"). On that build the bug itself was only
-  `GROWTH RESOLVED` (a finding opened at window 11 and withdrawn at window 12,
-  no site or holder), and the control's host leak check listed one
-  "potential" suspect (a Tensor, holder unconfirmed) that was not investigated.
-
-### What the report does and does not say
-
-- preflight names the closure that forms the cycle and shows that a
-  collection frees the memory: enough to point at the delayed-sampling closure.
-- The holder is a name that 53 containers share, read from the inspected
-  blocks, not a watched path to every block; it points at the cycle rather
-  than proving it holds all of the growth.
-- `run` names only the allocation line, not the cycle.
-- On earlier builds MemSage's own allocator snapshot ran a full collection
-  mid-run, which ended the growth and led to `GROWTH RESOLVED`.
-
-### Verification record
-
-| Date | MemSage build | Mode | Launches | Outcome |
-|---|---|---|---:|---|
-| 2026-11-29 | `3869a5e0` | `preflight --torch` | 1 (bug) | `POTENTIAL LEAK`, holder `sample_batch_func` closure |
-| 2026-11-27 | `0c1c08c7` | `preflight --torch` | 1 (bug) | same holder |
-| 2026-11-27 | `0c1c08c7` | `run` | 1 (bug) | `PERSISTENT GROWTH` at `allocator.py:164` |
-| 2026-11-23 | `f6c62773` | `run --torch` | 1 bug, 1 control | bug `GROWTH RESOLVED`; control `NO SUSTAINED GROWTH` |
+A user sees GPU growth at `allocator.py:164 TokenToKVPoolAllocator.free` held by the closure `TpModelWorker.forward_batch_generation.sample_batch_func` (via `forward_batch.out_cache_loc`), and that one garbage collection frees most of it. Memory that a collection frees, held by a closure, points to a reference cycle through that closure: the delayed-sampling function stored on the batch result. That leads to the fix of clearing `batch_result.delay_sample_func` after use, the one line of PR #20697 that alone stops the growth. `memsage run` alone gives only the allocation line.

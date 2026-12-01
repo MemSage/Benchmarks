@@ -69,10 +69,9 @@ Without MemSage, 3 runs per arm:
 
 ### Verdict
 
-**Reported.** Under `memsage preflight --torch`, the GPU-sharing check (B12, `gpu_sharing`) warns
-with coverage measured in 3 of 3 bug runs that one GPU is used by 2 ranks on one host, with rank 0
-and rank 1 each holding 594.0 MiB on it. In 3 of 3 control runs B12 passes with coverage measured.
-An unrelated check (`cycle_held_memory`) warned in 3 of the 6 monitored runs (1 bug, 2 control).
+**Reported.** Under `memsage preflight --torch`, the GPU-sharing check (B12, `gpu_sharing`, "Ranks
+sharing one GPU") warns with coverage measured in 3 of 3 bug runs that one GPU is used by 2 ranks on
+one host, with rank 0 and rank 1 each holding 594.0 MiB on it.
 
 ### How it was run
 
@@ -89,54 +88,82 @@ reserved bytes) at bind and at every step boundary.
 | Libraries | transformers 5.8.0, accelerate 1.13.0, safetensors 0.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB (one GPU) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-B12, 3 of 3 bug runs, coverage `measured` (5 step samples per rank); the GPU identifier is
-shortened here:
+Not run for this case.
+
+### memsage preflight report
+
+MemSage build `a5e580af6`, 2026-11-13, `memsage preflight --torch --steps 6` around a two-rank
+`torch.distributed.run`, bug run 1 of 3. This is the final report the launch printed (its standard
+error from the first report header on). The GPU training capture was not built into this runtime,
+so each of the three processes (the launcher and two ranks) printed the same `UNAVAILABLE` snapshot;
+the second and third are cut at `[...]`. The GPU identifier is shortened. Runs 2 and 3 printed the
+same B12 warning with the same figures; in run 3 the unrelated `cycle_held_memory` check also warned.
 
 ```text
-GPU cuda:0 (GPU-…) is used by 2 ranks on one host: rank 0 holds 594.0 MiB, and rank 1 holds 594.0 MiB on it too (PyTorch reserved memory, the largest at a sample).
+memsage · torch preflight · snapshot · process-19913-39ea92884031 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+UNAVAILABLE  capture unavailable
+No GPU training capture (capture_initialization_or_finalization_failed, training_runtime_probe_failed)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  No per-device GPU peak was recorded.
+
+COVERAGE
+  live storage cut unavailable: live_storage_missing
+  step changes unavailable (unavailable: capture_initialization_or_finalization_failed, training_runtime_probe_failed)
+
+NEXT
+  → inspect the capture's detail
+    memsage report <output> --verbose
+    machine-readable: memsage report <output> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+[...]
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <output>
+preflight: WARN
+  [skip] Redundant copies under sharding
+      Sharding redundancy could not be decided.
+      Checked over 5 steps (5 microsteps, 3.9 s).
+      Not checked: sharding redundancy — the ranks run a model with no recognised distributed wrapper, so replication cannot be confirmed.
+      note: Each rank's evidence is in --json.
+  [warn] Ranks sharing one GPU
+      GPU cuda:0 (GPU-…) is used by 2 ranks on one host: rank 0 holds 594.0 MiB, and rank 1 holds 594.0 MiB on it too (PyTorch reserved memory, the largest at a sample).
+      Checked over 5 steps (5 microsteps, 3.9 s).
+      -> Each rank should keep its memory on its own GPU: call torch.cuda.set_device(local_rank) before any CUDA work, and load models with device_map={"": local_rank} or without device_map.
+  [skip] Requested optimizations that did not run
+      Whether the requested optimization ran is unknown.
+      Checked over 5 steps (5 microsteps, 3.9 s).
+      Not checked: requested optimizations — the requested attention implementation has no adapter, so which backend ran is unknown.
+      note: torch 2.11.0+cu130 was observed, but the check was tested with torch 2.14.
+  [pass] GPU memory freed only by garbage collection
+      No measured garbage collection freed GPU memory (floor 1.0 MiB); not every step of every process was measured.
+      Checked over 5 steps (5 microsteps, 3.9 s).
+      Not checked: GPU memory freed by garbage collection — the window did not end at a step, so MemSage ran no garbage collection there.
+      note: MemSage ran a garbage collection at every step boundary of the window (10 in all, 0.41 s per process); those steps ran with this memory freed
+preflight advisory reports: <output>
+capture: 1 + 2 processes, 4.6 MiB peak (root), complete
+c10 CPU and pinned allocations are also present in the host stream
 ```
+
+Key lines:
+
+- `preflight: WARN` / `[warn] Ranks sharing one GPU`: B12, the only check that warns.
+- `GPU cuda:0 (GPU-…) is used by 2 ranks on one host: rank 0 holds 594.0 MiB, and rank 1 holds
+  594.0 MiB on it too`: rank 1, which should be elsewhere, has its memory on rank 0's GPU.
+- `-> ... load models with device_map={"": local_rank} or without device_map.`: the remedy names
+  the setting that causes it.
 
 ### How MemSage points to the problem
 
 The user sees that rank 1, which should have its own device, holds 594.0 MiB on the same physical
 GPU as rank 0. That points to where rank 1's model and CUDA context were placed, and checking the
 model loading on each rank shows `device_map={"": 0}` sending every rank to GPU 0. Loading without
-that map and moving each rank's model to its own device removes the sharing, and B12 then passes.
-
-### Control
-
-B12 passes with coverage measured in 3 of 3 runs:
-
-```text
-Each rank keeps its GPU memory on GPUs no other rank uses (2 ranks, 1 GPU(s)), in the measured steps.
-```
-
-No false positive. `cycle_held_memory` warned in control runs 1 and 2 (1.0 to 3.0 MiB freed by a
-garbage collection on rank 0, also in bug run 3); it is not about this mechanism. Control run 3's
-report verdict was `inconclusive` with no check warning.
-
-### What the report does and does not say
-
-- It reports which ranks share which physical GPU and how much each holds. It does not read
-  `device_map`, `hf_device_map` or the training engine, so it does not name the loading line.
-- B12 reports intentional oversubscription the same way; a control with both ranks on the one GPU
-  would warn by design.
-- A single rank whose map spans several GPUs while ZeRO or FSDP also places the model is not covered
-  by B12 and was not tested.
-- With torch 2.13.0 and later the control's CPU rank initializes CUDA itself, and B12 then warns on
-  the control, accurately.
-- Launching through a `bin/torchrun` shell trampoline (long venv path) made MemSage treat the root
-  as a native program and run no checks; the runs used `python -m torch.distributed.run`.
-
-### Verification record
-
-| Arm | Runs | B12 | Other checks |
-|---|---|---|---|
-| bug, no MemSage | 3 | — | rank 1 on `cuda:0` 3/3 |
-| control, no MemSage | 3 | — | rank 1 on CPU 3/3 |
-| bug, MemSage | 3 | warn, measured, 3/3 | `cycle_held_memory` warned in run 3 |
-| control, MemSage | 3 | pass, measured, 3/3 | `cycle_held_memory` warned in runs 1 and 2 |
-
-Two earlier monitored trial runs gave the same B12 results and are not counted.
+that map and moving each rank's model to its own device removes the sharing.

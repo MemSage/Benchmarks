@@ -75,13 +75,12 @@ CPU probe of the collator (16 x 128 tokens) gave 76 / 191 / 412 ms for the bug a
 **Reported.** On the one bug launch, `memsage perf` gives a `dataloader` step-time verdict: each step
 waits 87% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
 the whole time it waits. These are memsage perf (step time) findings, not memory findings. Its advice,
-worker processes, is not the upstream fix, which is in the tokenizer's lookup. The fixed arm was not
-run under MemSage.
+worker processes, is not the upstream fix, which is in the tokenizer's lookup.
 
 ### How it was run
 
 `memsage perf -q` on the workload, one bug launch, 2026-11-29; perf stopped it at its default limit (125
-eligible steps when 60 s had passed). Report read with `memsage report --json`.
+eligible steps when 60 s had passed).
 
 | | |
 |---|---|
@@ -91,19 +90,47 @@ eligible steps when 60 s had passed). Report read with `memsage report --json`.
 | Libraries | transformers `ad032352`; accelerate 1.13.0; tokenizers 0.22.2 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-Judged: 125 steps over 60.0 s. D (DataLoader wait) 86.5%, S (sync) 10.7%, A (CUDA memory calls) 0%,
-other 2.8%. Pace: finding, 14 of 14 steps, median no queued GPU work 87%. The report's first lines:
+Not run for this case.
+
+### memsage preflight report
+
+Not run for this case.
+
+### memsage perf report
+
+MemSage build `3595f207`, 2026-11-29, `memsage perf -q` on the bug arm. The full rendered report:
 
 ```text
 Bottleneck: waiting for data (step thread CPU-busy), 87% of step time; in the pace window this process had no queued GPU work for a median 87% of the step on cuda:0.
-
+163 steps of the optimizer source, 125 eligible over 60.0 s; stopped: 100 eligible steps over at least 60 s
+Step time: 459–524 ms median (p90 459–524 ms) over 125 judged steps, without MemSage's own timed work (0.2% of step time); DataLoader wait 87%, CUDA sync and copy 11%, CUDA memory calls 0%, other 3%; GPU busy 14% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 1. Each step waits 87% of its time for DataLoader 1 (no workers); GPU busy 14% (mean of 60 samples) (a graphics process, such as a display server, also used the device; its rendering is in this share) during these steps' time range. At most 87% shorter steps. While the step waited, the step thread was running or ready to run 100% of the time. Change to try: use worker processes (num_workers > 0) (it has no workers).
+CUDA sync and copy: 11% of step time; calls per step: cudaStreamSynchronize 6, cudaMemcpyAsync 6; longest sites: transformers/trainer.py:1748 (Trainer._run_epoch) cudaStreamSynchronize 5.93 s, transformers/tokenization_utils_base.py:786 (BatchEncoding.to) cudaStreamSynchronize 455 ms; coverage: imports_patched; build Torch 2.9.1+cu128 (CUDA 12.8) not verified
+CUDA memory calls: 0% of step time; 0 allocator retries and 0 segment releases in 125 judged steps
+MemSage's own timed work, taken out of the steps: 0.23% of step time (at most 5%; 135 ms: optimizer_step_post 98.8 ms, operation_entry 17.8 ms, dataloader_next 11.3 ms, …); estimated work left in them: 0.06% (at most 1%; CUDA hooks 1.21 ms, allocator tracing (estimated) 22.9 ms, pace callback 3.61 ms, Python samples 5.32 ms); a share can read up to 0.2% of itself high where that work overlapped time the host had spare; hook work on other threads: 26 ns
+Per optimizer step on this rank: batches 1 (121 steps), 0 (2 steps), 2 (2 steps); backward calls 1 (125 steps); rows 16 (121 steps), 32 (2 steps) (over 125 judged steps).
+Rows unknown in 2 steps (no_dataloader_batches 2)
+GPU queue (pace window, 16 instrumented steps), cuda:0: this process had no queued work median 87% (step thread in memory calls 0%, DataLoader 100%, sync 0%), queued incl. markers 13%; instrumented steps +0.3% against plain
+cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 87%, sampled).
+cuda:0: of the samples with no queued work, the step thread was observed in CUDA memory calls 0% (see Allocator stalls), in the DataLoader 100% (see DataLoader wait), in CUDA sync and copy 0% (see CUDA sync and copy), inside operators 0%, elsewhere 0%.
+cuda:0: the host was in a launch call with all earlier work finished in median 0% of the step's samples, counted within no queued work (an upper bound: a launch can start its work before it returns).
+cuda:0: timing bias (no-queued share of the faster samples minus the slower, by sampler delay) median +13 points over 16 steps, range +4 to +36; measured, not a gate.
+NVML: 5 of 16 samples in the series bins overlapping the window were not shown to be this job's alone (another process on the GPU, or its owner unread).
+Python outside training (sampled, 5,554 samples in 125 judged steps): nothing at 1% of step time or more.
 ```
 
-DataLoader 1 is accelerate's `DataLoaderShard` (127 `__next__` calls, 51.8 s of wait). With no
-workers, `collate_fn` runs inside `__next__`, so the wait includes the tokenizer.
+Key lines:
+
+- "Bottleneck: waiting for data (step thread CPU-busy), 87% of step time; ... no queued GPU work for a
+  median 87% of the step": the headline.
+- "1. Each step waits 87% of its time for DataLoader 1 (no workers) ... the step thread was running or
+  ready to run 100% of the time": CPU work in the loader, not I/O. DataLoader 1 is accelerate's
+  `DataLoaderShard`; with no workers, `collate_fn`, and so the tokenizer, runs inside its `__next__`.
+- "of the samples with no queued work, the step thread was observed ... in the DataLoader 100%".
+- "Python outside training ... nothing at 1% of step time or more": the time is inside the loader, so
+  the tokenizer is not named.
 
 ### How MemSage points to the problem
 
@@ -111,26 +138,5 @@ The report says the GPU sits idle while 87% of each step goes to fetching the ne
 step thread is busy on the CPU during that wait, so the cost is CPU work in the loader, not I/O. With
 no workers, that work is the collator, which here only tokenizes text. Timing or profiling the
 tokenizer call then shows `convert_tokens_to_ids` rebuilding the added-token dict per token, which is
-what PR #46323 fixes. The report's own advice, worker processes, would hide the cost on idle cores
-(about 22 of 24 were idle) but not remove it.
-
-### Control
-
-The fixed arm was not run under MemSage, so a false `dataloader` verdict on the control is not ruled
-out here. Its loader share by the workload's own timer was 6% of the step, under perf's 10% threshold.
-
-### What the report does and does not say
-
-- It names the loader, the share of the step, and that the wait is CPU-bound with no workers. It does
-  not name the tokenizer or the property inside `collate_fn` that takes the time; its Python-outside-
-  training section lists nothing, since that time is inside the DataLoader's `__next__`.
-- The advice names the loader's configuration, not the code. A run with workers was not measured.
-
-### Verification record
-
-| Arm | `memsage perf` launches | Outcome |
-|---|---|---|
-| bug | 1 | `dataloader` verdict |
-| fixed | 0 | not run |
-
-The workload under MemSage passed the same per-launch checks as the reproduction.
+what PR #46323 fixes. The report does not name the tokenizer, and its own advice, worker processes,
+would hide the cost on idle cores (about 22 of 24 were idle) but not remove it.

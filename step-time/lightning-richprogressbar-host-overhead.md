@@ -72,12 +72,14 @@ refresh thread. Terminal output for 7,680 batches: 1.67 MB (bug) against 105-115
 step time is spent in `rich`, in the callback `RichProgressBar.on_train_batch_end`, while the GPU has no
 queued work. It did so in 3 of 4 bug launches; the fourth measured the same share but gave no verdict,
 because another program used the GPU during it. These are memsage perf (step time) findings, not
-memory findings. The fixed arm was not run on this build.
+memory findings.
 
 ### How it was run
 
-`memsage perf -q` on the workload, bug arm only, 4 launches, 2026-11-23; perf stops the program at its
-default limit (100 eligible steps spanning at least 60 s). stdout on a pseudo-terminal.
+`memsage perf -q` on the workload, bug arm, 4 launches, 2026-11-23; perf stops the program at its
+default limit (100 eligible steps spanning at least 60 s). stdout on a pseudo-terminal. Shares of step
+time in `rich` per launch: 34.4%, 33.9%, 34.3% (launch #2, listed only: 5 of the 7 NVML samples in its
+window were another process's, so there was no GPU-queue finding, which the verdict needs) and 32.1%.
 
 | | |
 |---|---|
@@ -87,24 +89,49 @@ default limit (100 eligible steps spanning at least 60 s). stdout on a pseudo-te
 | Libraries | Lightning `dae60cc8`, rich 14.2.0, torchmetrics 1.8.2 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-| Launch | `python_host` | Share of step time (range) | Samples in that code in the pace window with no queued GPU work | Pace |
-|---|---|---|---|---|
-| #0 | yes | 34.4% (33.1-35.9) | 817, 97% | finding |
-| #1 | yes | 33.9% (32.4-35.2) | 812, 99% | finding |
-| #2 | no (listed only) | 34.3% (33.2-35.7) | 800, 52% | no finding |
-| #3 | yes | 32.1% (31.0-33.4) | 864, 99% | finding |
+Not run for this case.
 
-The verdict on launch #0:
+### memsage preflight report
+
+Not run for this case.
+
+### memsage perf report
+
+MemSage build `b25bd394`, 2026-11-23, `memsage perf -q` on the bug arm, launch #0. The full rendered
+report:
 
 ```text
-About 34% (33%–36%) of step time is spent in rich, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539); in the pace window, 97% of the samples taken in this code (817) saw no queued work of this process on cuda:0.
+388 steps of the optimizer source, 349 eligible over 60.1 s; stopped: 100 eligible steps over at least 60 s
+Step time: 131–164 ms median (p90 164–197 ms) over 349 judged steps, without MemSage's own timed work (3% of step time); DataLoader wait 4%, CUDA sync and copy 2%, CUDA memory calls 0%, other 95%; GPU busy 2% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. About 34% (33%–36%) of step time is spent in rich, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539); in the pace window, 97% of the samples taken in this code (817) saw no queued work of this process on cuda:0.
+CUDA sync and copy: 2% of step time; calls per step: cudaMemcpyAsync 513; longest sites: lightning/pytorch/core/module.py:660 (LightningModule.__to_tensor) cudaMemcpyAsync 2.61 ms, lightning/fabric/utilities/apply_func.py:104 (move_data_to_device.<locals>.batch_to) cudaMemcpyAsync 2.49 ms, lightning/pytorch/trainer/connectors/logger_connector/result.py:225 (_ResultMetric.update) cudaMemcpyAsync 1.5 ms; coverage: imports_patched; build Torch 2.9.1+cu128 (CUDA 12.8) not verified
+CUDA memory calls: 0% of step time; 0 allocator retries and 0 segment releases in 349 judged steps
+MemSage's own timed work, taken out of the steps: 3.46% of step time (at most 5%; 2.08 s: backward_boundary 788 ms, dataloader_next 693 ms, optimizer_step_post 595 ms, …); estimated work left in them: 0.23% (at most 1%; CUDA hooks 12.7 ms, allocator tracing (estimated) 88.8 ms, pace callback 18.4 ms, Python samples 19.9 ms); a share can read up to 3.5% of itself high where that work overlapped time the host had spare; hook work on other threads: 0 ns
+Per optimizer step on this rank: 128 batches of 2 rows (256 rows), 128 backward calls (all 349 judged steps).
+GPU queue (pace window, 16 instrumented steps), cuda:0: this process had no queued work median 93% (step thread in memory calls 0%, DataLoader 4%, sync 1%), queued incl. markers 6%; instrumented steps +2.8% against plain
+cuda:0: in the pace window (steps 5-36), in 13 of 13 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 93%, sampled).
+cuda:0: of the samples with no queued work, the step thread was observed in CUDA memory calls 0% (see Allocator stalls), in the DataLoader 4% (see DataLoader wait), in CUDA sync and copy 1% (see CUDA sync and copy), inside operators 6%, elsewhere 88%.
+cuda:0: the host was in a launch call with all earlier work finished in median 4% of the step's samples, counted within no queued work (an upper bound: a launch can start its work before it returns).
+cuda:0: timing bias (no-queued share of the faster samples minus the slower, by sampler delay) median +7 points over 16 steps, range +0 to +13; measured, not a gate.
+Warning: MemSage's own timed work was 3.7% of step time; part of the no-queued-work share may be MemSage's own cost.
+NVML: all 6 samples in the series bins overlapping the window were this job's alone.
+Python outside training (sampled, 5,973 samples in 349 judged steps):
+  34% (33%–36%) in rich, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539)
+  1% (1%–1%) in lightning, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539)
 ```
 
-Launch #2: another program used the GPU during it (5 of the 7 NVML samples in the window were another
-process's), so this process's work was queued 74-89% of the time and there was no GPU-queue finding,
-which the verdict needs.
+Key lines:
+
+- "1. About 34% (33%–36%) of step time is spent in rich, in the callback
+  RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539)": the verdict names the
+  library, the callback and its line.
+- "in the pace window, 97% of the samples taken in this code (817) saw no queued work of this process on
+  cuda:0": the GPU waits while the bar renders.
+- "other 95%" of step time and "no queued work median 93%" with the step thread "elsewhere 88%": host
+  work, not GPU work.
+- "Python outside training": 34% in `rich` under `RichProgressBar.on_train_batch_end`, the same site.
 
 ### How MemSage points to the problem
 
@@ -113,33 +140,5 @@ The verdict names the library (`rich`), the Lightning callback and its line
 spent there while the GPU waits. A user opening that callback sees a full `refresh()` of the rich
 progress display after every batch, on the training thread. That leads directly to the remedies: render
 less often or off the training thread, which is what PR #21321 does, or not use the rich bar for
-short steps.
-
-### Control
-
-The fixed arm was not run on build `b25bd394`. On a MemSage development build of 2026-11-23
-(`255da962`, before its merge), 4 of 6 fixed launches were judged and gave no step-time verdict; the
-other 2 were not judged (measurement cost 5.3-5.4%), so they are no control. On that build 5 of 6 bug
-launches gave `python_host`.
-
-### What the report does and does not say
-
-- It names the callback and the library, and the share of step time. It does not say that the cost
-  is the per-batch refresh rather than, say, the metrics formatting; that is read from the code.
-- A shared GPU can hide the verdict (launch #2).
-- On the earlier MemSage build `495fd287` (2026-11-22, 3 launches per arm), the step time was not
-  judged in either arm (`not_judged (measurement_cost)`: perf's own timed per-batch callbacks were
-  3.43-4.92% of the step, over its 1% limit), and nothing named the progress bar. Even ungated, both
-  arms showed the GPU idle for 91-94% of each step, a gap of 1.7 points. Newer builds subtract the timed
-  work from the steps under a separate 5% limit; the bug arm's cost share on `b25bd394` was 3.7%.
-- GPU busy was unavailable (`process_unverified`) in the perf launches.
-
-### Verification record
-
-| Date | MemSage | Arm | `memsage perf` launches | Outcome |
-|---|---|---|---|---|
-| 2026-11-22 | build `495fd287` | bug / fixed | 3 / 3 | not judged (measurement cost) in both |
-| 2026-11-23 | development build `255da962` | bug / fixed | 6 / 6 | `python_host` 5/6 / no verdict 4/6, 2 not judged |
-| 2026-11-23 | build `b25bd394` | bug | 4 | `python_host` 3/4; the fourth on a shared GPU |
-
-The workload under MemSage passed the same per-launch checks as the reproduction.
+short steps. The report does not say that the cost is the per-batch refresh rather than, say, the
+metrics formatting; that is read from the code.

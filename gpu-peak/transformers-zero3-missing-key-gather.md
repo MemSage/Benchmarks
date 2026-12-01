@@ -76,44 +76,155 @@ of NCCL peaked at 3,758.3 MiB for the bug.
 model load, before training), and in setup's breakdown showed the ZeRO-3 all-gather as a site of its
 own: `Init._allgather_params_coalesced:2052`, 1,764.2 MiB TEMPORARY, exactly the bf16 size of the
 missing parameters, beside the partitioned parameters (`Init._partition_param:1836`, 1,889.2 MiB).
-It gives no warning about the peak: the excess is established against the per-module control.
+It gives no warning about the peak. It also prints `POTENTIAL MEMORY LEAK DETECTED` for host memory at
+`Linear.__init__` (model construction), which is not this bug.
 
 ### How it was run
 
-`memsage run --torch` on rank 0 of the bug, one launch, 2026-11-25. An earlier verification on
-2026-11-20 ran the bug and control three times each.
-
-| | 2026-11-25 run | 2026-11-20 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) | `d5dbd788` (1.0.0, MemScope analysis and deep provider) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
-| Libraries | transformers 5.22.2, DeepSpeed 0.19.9, Triton 3.8.0, NCCL 2.30.7 | the same |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | the same model |
-
-### What MemSage reported on the bug
-
-2026-11-25 (build `30fe9325`):
+`memsage run --torch` on each of the two ranks of the bug, one launch, 2026-11-25; the report is rank
+0's, from `memsage report` on its capture. `memsage preflight` was not run. An earlier verification
+on 2026-11-20 (build `d5dbd788`, three launches) gave the same setup peak and gather site.
 
 | | |
 |---|---|
-| GPU peak | 3,716.8 MiB, in setup |
-| Gather | `Init._allgather_params_coalesced:2052`, 1,764.2 MiB, TEMPORARY |
-| Partitions | `Init._partition_param:1836`, 1,889.2 MiB |
+| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | transformers 5.22.2, DeepSpeed 0.19.9, Triton 3.8.0, NCCL 2.30.7 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-It also printed `POTENTIAL MEMORY LEAK DETECTED` for host memory at `Linear.__init__` (model
-construction), which is not this bug.
+### memsage run report
 
-The 2026-11-20 report's GPU rows (build `d5dbd788`; values in bytes):
+`memsage run --torch` on build `30fe9325`, launched 2026-11-25 (rank 0 of 2); the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-GPU peak                3,897,367,552   highest allocated bytes observed during recorded step 1
-reserved peak           3,963,617,280   allocator-reserved bytes, whole run
-cuda:0 peak by phase    3,306,948,681   step 2 in forward; ...; the highest tracked peak was in setup at step 1
-cuda:0 outside the step 3,830,769,920   setup 3,653.3 MiB (until the first training signal; includes step 1's forward)
-  call site             1,980,921,856   Init._partition_param:1836; ACTIVATION 1,826.6 MiB + INPUT 62.5 MiB; 52% of setup's peak
-  call site             1,849,847,808   Init._allgather_params_coalesced:2052 <- Init._all_gather:1757; TEMPORARY; 48% of setup's peak
+memsage · torch · rank 0 · <host> · overhead not measured   collector 18.5 ms CPU/s, peak RSS 78.6 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
+No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       5,709.4 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 31,175.4 MiB
+                                    used
+
+GPU MEMORY
+  GPU peak        3,716.8 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
+                                    maximum
+  allocator peak  3,716.8 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   3,780.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  3,153.8 MiB       tracked requested bytes; step 2 in forward; steady 3,153.8 MiB in forward (steps
+                                    2-3), 0 MiB; startup 2,955.0 MiB in backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); peak moved 1 times, last backward -> forward at
+                                    step 2; the highest tracked peak was in setup at step 1, 3,653.3 MiB, outside the
+                                    training step; usage layer unavailable (baseline not yet active)
+    ACTIVATION    2,929.7 MiB       93% of the peak
+    TEMPORARY     129.0 MiB         4% of the peak
+    INPUT         62.5 MiB          2% of the peak
+    AUTOGRAD      32.0 MiB          1% of the peak
+    call site     1,889.1 MiB       zero_wrapper_for_fp_tensor_constructor.<locals>.wrapped_fn:269 <-
+                                    Init._partition_param:1836 <- ; ACTIVATION 1,826.6 MiB + INPUT 62.5 MiB; 60% of the
+                                    peak; from B's peak, built from step 2
+    call site     258.0 MiB         LinearFunctionForZeroStage3.forward:92 <- zero3_linear_wrap:149 <-
+                                    Qwen2MLP.forward:46; ACTIVATION; 8% of the peak
+    call site     129.0 MiB         Qwen2MLP.forward:46 <- Qwen2DecoderLayer.forward:288 <-
+                                    GradientCheckpointingLayer.__call__:111; ACTIVATION; 4% of the peak
+    call site     129.0 MiB         silu:2451 (torch) <- SiLUActivation.forward:103 <- Qwen2MLP.forward:46 <-
+                                    Qwen2DecoderLayer.forw; ACTIVATION; 4% of the peak
+    call site     125.0 MiB         instrument_w_nvtx.<locals>.wrapped_fn:33 <- AllGatherCoalescedHandle.wait:795 <-
+                                    instrument_w_nv; ACTIVATION; 4% of the peak
+    other sites   623.7 MiB         20% of the peak
+  cuda:0 allocator at peak
+                  3,644.0 MiB       reserved; read at the boundary after step 2; allocated 2,079.5 MiB, active 2,079.5
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 1,564.5 MiB:
+                                    54.5 MiB in split blocks, 1,510.0 MiB other; outside the PyTorch allocator ~1,620.0
+                                    MiB (target-process NVML, sampled 0.5 s earlier)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  3,653.3 MiB       tracked requested bytes, not in the step peaks; setup 3,653.3 MiB (until the first
+                                    training signal; includes step 1's forward)
+    ACTIVATION    1,826.6 MiB       50% of setup's peak
+    TEMPORARY     1,764.2 MiB       48% of setup's peak
+    INPUT         62.5 MiB          2% of setup's peak
+    call site     1,889.2 MiB       zero_wrapper_for_fp_tensor_constructor.<locals>.wrapped_fn:269 <-
+                                    Init._partition_param:1836 <- ; ACTIVATION 1,826.6 MiB + INPUT 62.5 MiB; 52% of
+                                    setup's peak; from step 1's startup record (setup's peak)
+    call site     1,764.2 MiB       Init._allgather_params_coalesced:2052 <- Init._all_gather:1757 <-
+                                    instrument_w_nvtx.<locals>.wra; TEMPORARY; 48% of setup's peak
+  GPU peak baseline
+                  built             built at step 2: 3,637 entries in 7 sequences (matched by order); step 1 -> 2 match
+                                    confidence 91.7%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%); baseline partly dynamic: 6 entries, 0.014 MiB
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (3 suspects)                    ║
+║     Evidence: potential leak at Linear.__init__ (torch/nn/modules  ║
+║               /linear.py:109)                                      ║
+╚════════════════════════════════════════════════════════════════════╝
+Suspect #1  [GROWING SITE]  Linear.__init__ (torch/nn/modules/linear.py:109)
+  Evidence      : potential leak at Linear.__init__ (torch/nn/modules/linear.py:109); in 1 growth
+                  window
+  Window 1      : 430.0 MiB not freed of 430.0 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <-
+                  at::detail::empty_generic(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so <-
+                  at::detail::empty_cpu(c10::ArrayRef<long>, c10::ScalarType,
+                  bool, std::optional<c10::MemoryFormat>) in libtorch_cpu.so
+                  (largest allocation)
+Suspect #2  [GROWING SITE]  Linear.__init__ (torch/nn/modules/linear.py:109)
+  Evidence      : potential leak at Linear.__init__ (torch/nn/modules/linear.py:109); in 1 growth
+                  window
+  Window 1      : 344.0 MiB not freed of 344.0 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <-
+                  at::detail::empty_generic(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so <-
+                  at::detail::empty_cpu(c10::ArrayRef<long>, c10::ScalarType,
+                  bool, std::optional<c10::MemoryFormat>) in libtorch_cpu.so
+                  (largest allocation)
+Suspect #3  [GROWING SITE]  Linear.__init__ (torch/nn/modules/linear.py:109)
+  Evidence      : potential leak at Linear.__init__ (torch/nn/modules/linear.py:109); in 1 growth
+                  window
+  Window 1      : 344.0 MiB not freed of 344.0 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <-
+                  at::detail::empty_generic(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so <-
+                  at::detail::empty_cpu(c10::ArrayRef<long>, c10::ScalarType,
+                  bool, std::optional<c10::MemoryFormat>) in libtorch_cpu.so
+                  (largest allocation)
+Status: POTENTIAL MEMORY LEAK DETECTED (3 suspects)
 ```
+
+Key lines:
+
+- `GPU peak        3,716.8 MiB`: the exact run peak.
+- `the highest tracked peak was in setup at step 1, 3,653.3 MiB, outside the training step`: the peak is in the model load, not in training (tracked requested bytes, 1.71% below the allocator's peak).
+- `call site     1,764.2 MiB       Init._allgather_params_coalesced:2052 <- Init._all_gather:1757`, `TEMPORARY; 48% of setup's peak`: one ZeRO-3 all-gather of the full bf16 size of the missing parameters.
+- `call site     1,889.2 MiB       ... Init._partition_param:1836`: the partitioned parameters, which the gather sits beside.
+- `POTENTIAL MEMORY LEAK DETECTED (3 suspects)` at `Linear.__init__`: host memory kept by model construction, not this bug.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -122,27 +233,3 @@ ZeRO-3 all-gather of 1,764.2 MiB makes it, the full bf16 size of the parameters 
 checkpoint. A user sees that one gather covers all of them at once, which points at the single
 `GatheredParameters` around `_initialize_missing_keys` and at the fix the maintainer describes:
 gather per module.
-
-### Control
-
-Not rerun on 2026-11-25. On 2026-11-20 (build `d5dbd788`, 3 launches) MemSage reported the control's
-peak exactly, in a training step (step 2, forward); its largest sites were the partitions
-(`_partition_param`, 1,980,821,504 B, 60%) and `LinearFunctionForZeroStage3.forward:92`
-(270,532,608 B, 8%), with no large gather site. Neither report names a finding; both carry
-`NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- It shows that the run's peak is in setup, before training, and that 1,764.2 MiB of it is one
-  ZeRO-3 all-gather, marked TEMPORARY.
-- It does not say that the gather is of the missing parameters, or that it could be done per module.
-- The tracked setup row counts requested bytes, 1.71% below the allocator's peak.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-20 | `d5dbd788` | bug and control without MemSage, 3 each | 6/6 reproduced, identical bytes |
-| 2026-11-20 | `d5dbd788` | bug under `run --torch` x3 | 3/3 exact peak in setup, gather site named, all 8 steps captured |
-| 2026-11-20 | `d5dbd788` | control under `run --torch` x3 | 3/3 exact peak in a training step, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak in setup; gather site 1,764.2 MiB |

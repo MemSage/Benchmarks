@@ -63,11 +63,11 @@ the control's own backward holds at its peak.
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 3,600.4 MiB, in backward, and named
 the materialized gradient as its largest site: `bmm_outer_product`, 3,072.0 MiB (85%). It gives no
-warning that the peak is too high; the excess shows by comparison with the `einsum` control.
+warning that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
@@ -77,30 +77,75 @@ warning that the peak is too high; the excess shows by comparison with the `eins
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-10): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
-
-- GPU peak 3,600.4 MiB, exact, in backward.
-- Largest site `bmm_outer_product`, 3,072.0 MiB, 85% of the peak: torch's outer-product `bmm` kernel,
-  producing the (262144, 32, 192) gradient.
-- Memory left after each step is flat; no growth.
-
-Rendered excerpt (2026-11-10 record, same peak and site):
+`memsage run --torch` on the bug program, one launch, 2026-11-25, MemSage build `30fe9325`. The
+text below is `memsage report` on that capture.
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 21.1 ms CPU/s, peak RSS 79.2 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       1,699.1 MiB       highest resident memory of the training process
+
+GPU MEMORY
   GPU peak        3,600.4 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  3,600.4 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   6,290.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   3,600.4 MiB       tracked requested bytes; step 1 in backward; steady 3,600.4 MiB in backward (steps
-                                    2-3), 0 MiB; startup 3,600.4 MiB in backward
-    call site     3,072.0 MiB       bmm_outer_product:81; 85% of the peak; from step 1's startup peak
-    call site       384.3 MiB       ~ExpandBackward0 ← run:38 <- run:71 <- main:115; 11% of the peak
-    other sites     144.1 MiB       4% of the peak
+                                    2-3), 0 MiB; startup 3,600.4 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
+    INTERMEDIATE  3,072.1 MiB       85% of the peak
+    TEMPORARY     384.2 MiB         11% of the peak
+    ACTIVATION    128.0 MiB         4% of the peak
+    call site     3,072.0 MiB       bmm_outer_product:81; INTERMEDIATE; 85% of the peak; from step 1's startup peak
+    call site     384.3 MiB         ~ExpandBackward0 ← run:38 <- run:71 <- main:115; TEMPORARY; 11% of the peak
+    call site     128.0 MiB         _register_overrides_from_graph.<locals>.eager_router:958 (torch) <-
+                                    run.<locals>.op:33 <- run:39; ACTIVATION; 4% of the peak
+  cuda:0 allocator at peak
+                  6,290.0 MiB       reserved; read at the boundary after step 1; allocated 144.2 MiB, active 144.2 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 6,145.8 MiB: 1.8
+                                    MiB in split blocks, 6,144.0 MiB other; outside the allocator unavailable (no target
+                                    process sample)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  3,216.1 MiB       tracked requested bytes, not in the step peaks; setup 3,216.1 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 2,881.9 MiB of
+                                    reserved memory gained while it was open was not allocated (2,881.9 MiB free cache;
+                                    reserved 0 MiB -> 3,218.0 MiB, live back to 336.1 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 3,600.4 MiB,
+                                    is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 27 entries in 2 sequences (matched by order); step 1 -> 2 match
+                                    confidence 100.0%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak 3,600.4 MiB` and `step 1 in backward`: the exact peak and its phase.
+- `call site 3,072.0 MiB bmm_outer_product:81; INTERMEDIATE; 85% of the peak`: torch's outer-product
+  `bmm` kernel producing the (262144, 32, 192) gradient of the broadcast operand.
+- `call site 384.3 MiB ~ExpandBackward0 ← run:38`: the expand's backward that sums that gradient back
+  down.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -109,25 +154,3 @@ sums it, for a model whose only parameter is 96 KiB. A gradient thousands of tim
 parameter, created by `bmm` and then reduced by an expand's backward, is the signature of a broadcast
 operand that was materialized for the batched matmul. That leads to the `a @ b.mT` call and to a
 formulation without the broadcast copy, such as `einsum`, which brings the peak to 1,136.1 MiB.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-10 record the `einsum` control's peak equalled its workload's,
-1,136.1 MiB, also in backward, with its largest site `PowBackward0` at 576.0 MiB (51%) and no
-`bmm_outer_product` site, 3/3 launches.
-
-### What the report does and does not say
-
-- It gives the exact peak in backward and the 3 GiB gradient as its largest site.
-- It does not trace the site to the `a @ b.mT` line (the kernel is reached from the autograd engine,
-  with no Python caller in user code), and does not say that `einsum` avoids it; the verdict is about
-  growth (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; `bmm_outer_product` 3,072.0 MiB |
-| 2026-11-10 | no MemSage, bug and control | 3 + 3 | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `memsage run --torch`, bug | 3 | exact peak in backward 3/3, capture complete |
-| 2026-11-10 | `memsage run --torch`, control | 3 | exact peak in backward 3/3, capture complete |

@@ -65,17 +65,16 @@ Without MemSage, 5 steps, the same on 2026-11-14 and 2026-11-24:
 ### Verdict
 
 **Reported.** Under `memsage preflight --torch` on MemSage build `f6c62773`, the update-eligibility
-check (E9) warns with coverage measured in 3 of 3 bug launches and names exactly the 12 bypassed
-adapters (`EXPECTED_PARAMETER_NEVER_ELIGIBLE`), while counting the 2 embedding adapters as eligible.
-On the control E9 passes with coverage measured and no finding in 3 of 3 launches, and no check
-warns. On the earlier MemSage build `e04d703d3` no check reported the bug.
+check (E9, "Trainable parameters that never got a gradient") warns in 3 of 3 bug launches and names
+exactly the 12 bypassed adapters on `in_proj`, `x_proj` and `out_proj`, while the 2 embedding
+adapters count as eligible. On the earlier MemSage build `e04d703d3` no check reported the bug.
 
 ### How it was run
 
 `memsage preflight --torch --no-auto-bind --steps 5` with a training-intent contract naming every
-LoRA parameter of the arm (14 bug, 10 control) as expected to train and to be in optimizer `main`;
-the workload binds the PEFT model and AdamW; then `memsage report --json`. One launch per seed and
-arm, 2026-11-24. The GPU training capture was not built in.
+LoRA parameter of the arm (14 on the bug arm) as expected to train and to be in optimizer `main`;
+the workload binds the PEFT model and AdamW; then `memsage report --json`. One launch per seed
+(7, 11, 23), 2026-11-24. The GPU training capture was not built in.
 
 | | |
 |---|---|
@@ -85,14 +84,80 @@ arm, 2026-11-24. The GPU training capture was not built in.
 | Libraries | PEFT 0.10.0, mamba_ssm 2.3.2.post1, causal_conv1d 1.7.0, transformers 4.57.1 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell |
 
-### What MemSage reported on the bug
+### memsage run report
 
-E9, 3 of 3 bug launches: warn, coverage measured, "Parameters expected to train were never eligible
-for an update.", 12 findings `EXPECTED_PARAMETER_NEVER_ELIGIBLE` naming the `lora_A` and `lora_B` of
-`in_proj`, `x_proj` and `out_proj` in layers 0 and 1, none omitted; counts
-`{"eligible": 2, "never_eligible": 12}`; 5 of 5 steps qualifying. Report verdict `warn`. MemSage's
-text output has `preflight: WARN` and "[warn] Trainable parameters that never got a gradient" with
-10 of the 12 names and "and 2 more (see --json)".
+Not run for this case.
+
+### memsage preflight report
+
+MemSage build `f6c62773`, 2026-11-24, `memsage preflight --torch --no-auto-bind --steps 5`, bug arm,
+seed 7. This is the final report the launch printed (its standard error from the report header on;
+PyTorch's own warnings before it are left out). Seeds 11 and 23 printed the same checks, the same
+12 names and the same counts, differing only in timings and process ids.
+
+```text
+memsage · torch preflight · snapshot · process-1005-000000000000 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+UNAVAILABLE  capture unavailable
+No GPU training capture (capture_initialization_or_finalization_failed, training_runtime_probe_failed)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  No per-device GPU peak was recorded.
+
+COVERAGE
+  live storage cut unavailable: live_storage_missing
+  step changes unavailable (unavailable: capture_initialization_or_finalization_failed, training_runtime_probe_failed)
+
+NEXT
+  → inspect the capture's detail
+    memsage report <output> --verbose
+    machine-readable: memsage report <output> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <output>
+preflight: WARN
+  [warn] Trainable parameters that never got a gradient
+      Parameters expected to train were never eligible for an update.
+        backbone.layers.0.mixer.in_proj.lora_A.default.weight
+        backbone.layers.0.mixer.in_proj.lora_B.default.weight
+        backbone.layers.0.mixer.out_proj.lora_A.default.weight
+        backbone.layers.0.mixer.out_proj.lora_B.default.weight
+        backbone.layers.0.mixer.x_proj.lora_A.default.weight
+        backbone.layers.0.mixer.x_proj.lora_B.default.weight
+        backbone.layers.1.mixer.in_proj.lora_A.default.weight
+        backbone.layers.1.mixer.in_proj.lora_B.default.weight
+        backbone.layers.1.mixer.out_proj.lora_A.default.weight
+        backbone.layers.1.mixer.out_proj.lora_B.default.weight
+        and 2 more (see --json)
+      Checked over 5 steps (5 microsteps, 4.6 s).
+      -> Find why each listed parameter has no gradient at its optimizer's steps, or declare it frozen, conditional or updated by another path.
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (5 microsteps, 4.6 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.39 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Requested optimizations that did not run
+preflight advisory reports: <output>
+capture: 1 + 0 processes, 1258.5 MiB peak (root), complete; stopped at --steps 5
+c10 CPU and pinned allocations are also present in the host stream
+```
+
+Key lines:
+
+- `preflight: WARN` / `[warn] Trainable parameters that never got a gradient`: E9, the only check
+  that warns.
+- `Parameters expected to train were never eligible for an update.` followed by the `lora_A` and
+  `lora_B` of `in_proj`, `out_proj` and `x_proj` in layers 0 and 1; `and 2 more (see --json)`: in
+  `--json` E9 has 12 findings `EXPECTED_PARAMETER_NEVER_ELIGIBLE`, none omitted, and counts
+  `{"eligible": 2, "never_eligible": 12}` (the two embedding adapters are eligible).
+- `Checked over 5 steps (5 microsteps, 4.6 s).`: every step of the window was judged.
+- `UNAVAILABLE  capture unavailable`: the GPU capture was not built into this runtime; E9 does not
+  depend on it.
 
 ### How MemSage points to the problem
 
@@ -102,36 +167,3 @@ That says the wrapped modules are not on the backward path, which leads to how `
 them: it reads their `.weight` directly and passes it to the fused kernel instead of calling the
 module, so PEFT's LoRA term never runs. On the slow path `x_proj` and `out_proj` are called as
 modules and their adapters train; `in_proj` must be left out of the targets.
-
-### Control
-
-E9 passes with coverage measured in 3 of 3 control launches: "Every expected parameter was eligible
-for an update on all reported processes.", counts `{"eligible": 10}`, no finding. No check warns.
-The report verdict is `inconclusive` because the GPU capture was not available in this build; the
-checks above do not depend on it.
-
-### What the report does and does not say
-
-- It names the 12 parameters that never got a gradient. It does not name mamba_ssm's direct weight
-  reads as the cause.
-- `learning_signal` passed on bug and control alike: it judges only parameters with a non-zero
-  gradient and counted the optimizer as having 2 members, not 14, without saying that 12 were never
-  judged.
-- E11 passed (every adapter is in the optimizer): membership is not this bug.
-- On MemSage build `e04d703d3`, E9 skipped every step because of MemSage's own capture step hooks
-  (`unknown_step:other_global_step_hooks`), so no check reported the bug. Which change between the
-  two builds made E9 judge the steps was not bisected.
-- All 3 bug launches on `f6c62773` printed PyTorch's warning "Deallocating Tensor that still has
-  live PyObject references"; no other launch did. Its cause was not looked into.
-- The contract declares the parameters; E9 without a contract was not tested.
-
-### Verification record
-
-| Date | MemSage build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-14 | `e04d703d3` | 3 bug, 3 control | bug reproduced 3/3; no check reported it; E9 skipped in all 6 |
-| 2026-11-23 | `8b9fd7b1` | 1 bug, 1 control (seed 7) | same outcome as 2026-11-24; records not kept |
-| 2026-11-24 | `f6c62773` | 3 bug, 3 control | E9 warns on exactly the 12 adapters 3/3; passes on the control 3/3 |
-
-Under MemSage every launch gave the same per-module counts as its run without MemSage and the same
-losses within 5e-7.

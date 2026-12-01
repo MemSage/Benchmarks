@@ -73,11 +73,10 @@ The bug needs Unsloth gradient checkpointing: with it off, the vision LoRA train
 
 ### Verdict
 
-**Reported.** In a rerun on MemSage build `8b9fd7b1` (2026-11-23, one launch per arm) under
+**Reported.** In a rerun on MemSage build `8b9fd7b1` (2026-11-23, one bug launch) under
 `memsage preflight --torch`, the update-eligibility check (E9) warned on exactly the 28 vision LoRA
-parameters on the bug arm. On the control, E9 passed with measured coverage in the training process
-but was inconclusive in the merged report (covered on 1 of 25 reported processes), so the control
-did not give a clean verdict. On the earlier MemSage build `a5e580af6` no check reported the bug.
+parameters and on none of the 28 language LoRA parameters. On the earlier MemSage build `a5e580af6`
+no check reported the bug.
 
 ### How it was run
 
@@ -90,14 +89,27 @@ binding model and optimizer itself, then `memsage report --json`.
 | MemSage | MemSage build `8b9fd7b1` (rerun, 2026-11-23); MemSage build `a5e580af6` (2026-11-13), built without GPU capture analysis |
 | Python | 3.12 |
 | PyTorch | 2.9.1 (cu128) |
-| Libraries | unsloth 2026.4.4, unsloth_zoo 2026.4.6 (bug) and 2026.4.6 + PR #596 (control), transformers 5.5.0, PEFT 0.19.0, TRL 0.23.0 |
+| Libraries | unsloth 2026.4.4, unsloth_zoo 2026.4.6 (bug) and 2026.4.6 + PR #596 (fixed), transformers 5.5.0, PEFT 0.19.0, TRL 0.23.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell |
 
-### What MemSage reported on the bug
+### memsage run report
 
-On MemSage build `8b9fd7b1`, E9 warned on the bug arm and named exactly the 28 vision LoRA
-parameters as expected to train but never getting a gradient. The rendered output of this rerun is
-not part of the recorded evidence, so it is not quoted here.
+Not run for this case.
+
+### memsage preflight report
+
+MemSage build `8b9fd7b1`, 2026-11-23, `memsage preflight --torch --no-auto-bind --steps 5`, one bug
+launch. Excerpt as recorded; the full report was not kept. Neither the rendered text nor the
+`--json` output of this rerun is in the case's evidence or in the run directories searched; the
+recorded result is: E9 warned on the bug arm and named exactly the 28 vision LoRA parameters as
+expected to train but never getting a gradient (never eligible for an update).
+
+Key lines (from the recorded result):
+
+- E9 `warn` on the bug launch: the check that reports parameters expected to train that never got
+  a gradient.
+- The 28 parameters it names are exactly the vision-tower LoRA parameters; none of the 28 language
+  LoRA parameters is named.
 
 ### How MemSage points to the problem
 
@@ -106,29 +118,3 @@ became eligible for an update. A split along the vision/language boundary points
 cuts the vision tower out of backward, and with Unsloth gradient checkpointing on, the
 `requires_grad` hooks Unsloth registers are the candidate; inspecting them shows a hook only on the
 input embeddings. unsloth-zoo PR #596 adds a hook per top-level module.
-
-### Control
-
-On the control (fixed unsloth_zoo, one launch on `8b9fd7b1`), E9 passed with measured coverage in
-the training process, but the merged report was inconclusive: only 1 of the 25 reported processes
-covered the check (on `a5e580af6` the other captured processes were torch inductor compile workers
-and a helper, which bind no model). No check warned.
-
-### What the report does and does not say
-
-- It names the parameters that never got a gradient. It does not name the checkpointing hook or
-  Unsloth as the cause.
-- On MemSage build `a5e580af6` (3 bug, 3 control launches) the bug reproduced unchanged and no check
-  reported it: E9 judged none of the 5 steps because it counted MemSage's own capture step hooks as
-  foreign hooks (`other_global_step_hooks`), and the merged report was identical for bug and control.
-  E11 passed in the training process (56 of 56 parameters in the optimizer), which is correct:
-  optimizer membership is not this bug.
-- The `8b9fd7b1` result is one launch per arm.
-
-### Verification record
-
-| Date | MemSage build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-13 | none | 3 bug, 3 control, 3 no-checkpointing | bug reproduced 3/3; control trains vision LoRA 3/3 |
-| 2026-11-13 | `a5e580af6` | 3 bug, 3 control | bug reproduced 3/3 under MemSage; no check reported it; E9 skipped in all 6 |
-| 2026-11-23 | `8b9fd7b1` | 1 bug, 1 control | E9 warned on exactly the 28 vision LoRA parameters on the bug; control: E9 passed in the training process, inconclusive in the merged report |

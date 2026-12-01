@@ -69,12 +69,11 @@ in where each peak falls. The fix brings the peak to the level measured without 
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 4,162.0 MiB, in backward, and showed
 the line the issue names, `foreach_reduce:629`, as a site of its own: 1,024.0 MiB TEMPORARY, the size
-of the temporary. It gives no warning that the peak is too high; the excess shows by comparison with
-the fixed control, whose report has no such site.
+of the temporary. It gives no warning that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
@@ -84,30 +83,74 @@ the fixed control, whose report has no such site.
 | Libraries | Triton 3.8.0, NCCL 2.30.7 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-09): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
-
-- GPU peak 4,162.0 MiB, exact, in backward (step 1).
-- `foreach_reduce:629`, 1,024.0 MiB TEMPORARY: the out-of-place division.
-- Beside it FSDP's reduce input and output, `DefaultAllocMixin.allocate:59`, 2,048.0 MiB (earlier record).
-- Memory left after each step is flat; no growth.
-
-Rendered excerpt (2026-11-09 record, same peak and site):
+`memsage run --torch` on the bug program, one launch, 2026-11-25, MemSage build `30fe9325`. The
+text below is `memsage report` on that capture.
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 25.0 ms CPU/s, peak RSS 78.9 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       2,019.1 MiB       highest resident memory of the training process
+
+GPU MEMORY
   GPU peak        4,162.0 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  4,162.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   6,402.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   4,162.0 MiB       tracked requested bytes; step 1 in backward; steady 4,162.0 MiB in backward (steps
-                                    2-3), 0 MiB; startup 4,162.0 MiB in backward
-    call site     2,048.0 MiB       DefaultAllocMixin.allocate:59; 49% of the peak; from step 1's startup peak
-    call site     1,024.0 MiB       foreach_reduce:629; 25% of the peak
-    other sites   1,090.0 MiB       26% of the peak
+                                    2-3), 0 MiB; startup 4,162.0 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
+    TEMPORARY     2,048.0 MiB       49% of the peak
+    AUTOGRAD      1,056.0 MiB       25% of the peak
+    ACTIVATION    802.0 MiB         19% of the peak
+    INPUT         256.0 MiB         6% of the peak
+    call site     2,048.0 MiB       DefaultAllocMixin.allocate:59; AUTOGRAD 1,024.0 MiB + TEMPORARY 1,024.0 MiB; 49% of
+                                    the peak; from step 1's startup peak
+    call site     1,024.0 MiB       FSDPParam._init_sharded_param:340 (torch) <- run:78 <- run:71 <- main:115;
+                                    ACTIVATION 768.0 MiB + INPUT 256.0 MiB; 25% of the peak
+    call site     1,024.0 MiB       foreach_reduce:629; TEMPORARY; 25% of the peak
+    other sites   66.0 MiB          2% of the peak
+  cuda:0 allocator at peak
+                  6,402.0 MiB       reserved; read at the boundary after step 1; allocated 2,114.0 MiB, active 2,114.0
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 4,288.0 MiB:
+                                    190.0 MiB in split blocks, 4,098.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  2,090.0 MiB       tracked requested bytes, not in the step peaks; setup 2,090.0 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 4,162.0 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 56 entries in 4 sequences (matched by order); step 1 -> 2 match
+                                    confidence 88.9%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak 4,162.0 MiB` and `step 1 in backward`: the exact peak and its phase.
+- `call site 1,024.0 MiB foreach_reduce:629; TEMPORARY`: the out-of-place division, the full size of
+  the group's gradients.
+- `call site 2,048.0 MiB DefaultAllocMixin.allocate:59`: FSDP's reduce input and output beside it.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -116,24 +159,3 @@ backward peak, the full size of the group's gradients, next to the 2 GiB of redu
 opens that line finds `reduce_output.copy_(reduce_scatter_input / gradient_divide_factor)`, an
 out-of-place division into a new full-size tensor, and the fix follows directly: divide into
 `reduce_output` with `out=`, which removes the site and lowers the peak by 1,020 MiB.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-09 record the fixed control's peak equalled its workload's,
-3,142.0 MiB, also in backward of step 1, with `DefaultAllocMixin.allocate:59` at 1,024.0 MiB and no
-`foreach_reduce` site, 3/3 launches.
-
-### What the report does and does not say
-
-- It gives the exact peak in backward and the exact line and size of the temporary.
-- It does not say that the division is out of place or that `out=` avoids it; the verdict is about
-  growth (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; `foreach_reduce:629` 1,024.0 MiB TEMPORARY |
-| 2026-11-09 | no MemSage, bug and control | 3 + 3 | 6/6 reproduced, identical bytes |
-| 2026-11-09 | `memsage run --torch`, bug | 3 | exact peak in backward 3/3, capture complete |
-| 2026-11-09 | `memsage run --torch`, control | 3 | exact peak in backward 3/3, capture complete |

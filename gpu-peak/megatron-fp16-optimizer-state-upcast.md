@@ -69,78 +69,101 @@ The bug stores 2,169,282,560 B less state and still peaks 1,373,414,912 B (1,309
 **Reported.** `memsage run --torch` measured the exact peak, 10,446.5 MiB, placed it in the optimizer
 step, and named the upcast as its largest call site: `FusedAdam.get_unscaled_state:336`, 4,137.6 MiB
 TEMPORARY, exactly 2 x 4 B per moment element. It gives no warning about the peak and does not say
-that fp32 moments would avoid it; that shows by comparison with the control (9,136.7 MiB, peaking in
-forward).
+that fp32 moments would avoid it.
 
 ### How it was run
 
-`memsage run --torch` on the bug, one launch, 2026-11-25, in the case's own environment. An earlier
-verification on 2026-11-10 with an older build ran the bug and the control three times each.
+`memsage run --torch` on the bug, one launch, 2026-11-25, in the case's own environment, then
+`memsage report` on the capture. `memsage preflight` was not run. An earlier verification on
+2026-11-10 (build `95c86a8d`, three launches) gave the same peak and site.
 
-| | 2026-11-25 run | 2026-11-10 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) | `95c86a8d` (1.0.0, MemScope analysis) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
-| Libraries | Megatron-LM `d2b0e35`, TransformerEngine 2.20.2 (built against CUDA 13.0), Triton 3.8.0 | the same |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | the same model |
+| | |
+|---|---|
+| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | Megatron-LM `d2b0e35`, TransformerEngine 2.20.2 (built against CUDA 13.0), Triton 3.8.0 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-2026-11-25 (build `30fe9325`): exact peak 10,446.5 MiB in the optimizer step; the upcast,
-`FusedAdam.get_unscaled_state:336`, 4,137.6 MiB TEMPORARY.
-
-The 2026-11-10 rendered report (build `95c86a8d`), with the same site:
+`memsage run --torch` on build `30fe9325`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 15.5 ms CPU/s, peak RSS 79.1 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (no target process sample)
 No sustained CUDA growth over steps 3-8
-  GPU peak        10,446.5 MiB      highest allocated bytes observed during recorded step 2; includes the in-step
+
+CPU MEMORY
+  host peak       3,481.2 MiB       highest resident memory of the training process
+  DataLoader      pass              worst of 1 measured: DataLoader 1, 0 workers x unavailable prefetch x 1.0 MiB per
+                                    batch
+
+GPU MEMORY
+  GPU peak        10,446.5 MiB      highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  10,446.5 MiB      the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   10,580.0 MiB      allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
-                  10,440.4 MiB      tracked requested bytes; step 2 in optimizer; steady 10,440.4 MiB in optimizer
-                                    (steps 2-3), 0 MiB; startup 10,440.4 MiB in optimizer; usage layer unavailable
-                                    (baseline not yet active)
-    call site     4,137.6 MiB       FusedAdam.get_unscaled_state:336 <- FusedAdam.step:670 <- run.<locals>.step:91; 40%
-                                    of the peak; from B's peak, built from step 2
+                  10,440.4 MiB      tracked requested bytes; step 1 in optimizer; steady 10,440.4 MiB in optimizer
+                                    (steps 2-3), -7.63e-06 MiB; startup 10,440.4 MiB in optimizer; batches during step
+                                    1: attention_mask 1x1x1024x1024 bool, tokens 1x1024 int64, labels 1x1024 int64, +2
+    TEMPORARY     4,137.6 MiB       40% of the peak
+    OPTIMIZER_STATE
+                  3,103.2 MiB       30% of the peak
+    ACTIVATION    2,133.3 MiB       20% of the peak
+    PARAMETER     1,034.4 MiB       10% of the peak
+    call site     4,137.6 MiB       FusedAdam.get_unscaled_state:336 <- FusedAdam.step:670 <- run.<locals>.step:91;
+                                    TEMPORARY; 40% of the peak; from step 1's startup peak
+    call site     2,068.8 MiB       _ParamAndGradBuffer.__init__.<locals>.allocate_grad_buffer:1273 <-
+                                    _ParamAndGradBuffer.__init__:; ACTIVATION; 20% of the peak
     call site     1,034.4 MiB       FusedAdam._initialize_state:419 <- FusedAdam.initialize_state:466 <-
-                                    FusedAdam.step:634; 10% of the peak
+                                    FusedAdam.step:634; OPTIMIZER_STATE; 10% of the peak
     call site     1,034.4 MiB       FusedAdam._initialize_state:421 <- FusedAdam.initialize_state:463 <-
-                                    FusedAdam.step:634; 10% of the peak
+                                    FusedAdam.step:634; OPTIMIZER_STATE; 10% of the peak
     call site     1,034.4 MiB       FusedAdam._initialize_state:421 <- FusedAdam.initialize_state:464 <-
-                                    FusedAdam.step:634; 10% of the peak
-    other sites   3,199.7 MiB       31% of the peak
+                                    FusedAdam.step:634; OPTIMIZER_STATE; 10% of the peak
+    other sites   1,130.9 MiB       11% of the peak
+  cuda:0 allocator at peak
+                  10,578.0 MiB      reserved; read at the boundary after step 1; allocated 6,309.0 MiB, active 6,309.0
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 4,269.0 MiB:
+                                    137.0 MiB in split blocks, 4,132.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (no target process sample)
+                                    outside the allocator: not judged (no target process sample)
+  cuda:0 outside the step
+                  3,135.2 MiB       tracked requested bytes, not in the step peaks; setup 11.0 MiB (until the first
+                                    training signal; includes step 1's forward); restore 3,135.2 MiB at step 1; setup's
+                                    call sites not known (step 1's recorded peak, 10,440.4 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 2,600 entries in 2 sequences (matched by order); step 1 -> 2 match
+                                    confidence 68.9%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
 
-`run.<locals>.step:91` is the reproduction's measuring wrapper around `FusedAdam.step`.
+Key lines:
+
+- `GPU peak        10,446.5 MiB`: the exact peak.
+- `step 1 in optimizer`: the peak is in the optimizer step, not in forward or backward.
+- `call site     4,137.6 MiB       FusedAdam.get_unscaled_state:336 <- FusedAdam.step:670`, `TEMPORARY; 40% of the peak`: fp32 copies of both moments made during the step (`run.<locals>.step:91` is the reproduction's measuring wrapper around `FusedAdam.step`).
+- `call site     1,034.4 MiB       FusedAdam._initialize_state:419` / `:421` (three such sites, `OPTIMIZER_STATE`): the stored optimizer state, about 1 GiB each; the temporary upcast of the two fp16 moments is twice their size.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
 The report places the peak in the optimizer step and names its largest allocation,
 `FusedAdam.get_unscaled_state`, 4,137.6 MiB TEMPORARY, next to fp16 moments of about 1 GiB each. A user
 sees that the fp16 moments are upcast to fp32 copies of the whole group during the step, so storing
-them in fp16 does not lower the peak; the comparison to make is fp32 moments, which the control
-shows peak 1,309.8 MiB lower.
-
-### Control
-
-Not rerun on 2026-11-25. On 2026-11-10 (build `95c86a8d`, 3 launches) MemSage reported the control's
-peak exactly, 9,136.7 MiB, in step 2's forward (steady 9,125.7 MiB), with the DDP grad buffer and the
-two fp32 moments as its largest sites (3 x 2,068.8 MiB). Neither report names a finding; both carry
-`NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- It shows that the peak is inside the optimizer step and that its largest allocation is the 4 GiB
-  `get_unscaled_state` temporary, next to 1 GiB fp16 moments.
-- It does not say that fp32 moments would lower the peak.
-- Here the phase does separate the variants: optimizer for the bug, forward for the control.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-10 | `95c86a8d` | bug and control without MemSage, 3 each | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `95c86a8d` | bug under `run --torch` x3 | 3/3 exact peak in optimizer step, all 8 steps captured |
-| 2026-11-10 | `95c86a8d` | control under `run --torch` x3 | 3/3 exact peak in forward, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak in optimizer step; upcast site 4,137.6 MiB |
+them in fp16 does not lower the peak; the comparison to make is fp32 moments.

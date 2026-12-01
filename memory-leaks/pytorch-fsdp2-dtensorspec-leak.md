@@ -83,59 +83,175 @@ reference.
 
 ### How it was run
 
-One run of the bug per mode, on the 6,000-step FSDP2 training loop. The growth windows are in the
-torchrun worker's (rank) report.
+One run of the bug per mode, on the 6,000-step FSDP2 training loop (`diagnosis_w1.py`), launched as
+a single rank (`RANK=0`, `WORLD_SIZE=1`).
 
-| | `run` | `preflight` (plain) |
+| | `run --no-live` | `preflight` (plain) |
 |---|---|---|
 | MemSage build | `f686ae99` (2026-11-25) | `09b2623d` (2026-11-27) |
 | Python | CPython 3.12.15 | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 (NCCL 2.28.9) | 2.11.0+cu130 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
-### What MemSage reported on the bug
+`preflight --torch` (a development build of 2026-11-25) gave only an unrelated warning (fused AdamW
+ran foreach); the leak is in host memory, which plain `preflight` records.
 
-- `preflight` (`09b2623d`): `POTENTIAL LEAK` at `distributed/tensor/_dispatch.py:694`
-  (`_try_replicate_spec_for_scalar_tensor`), 121.4 MiB in 2.04 M allocations, called from the
-  training step.
-- `run` (`f686ae99`): `POTENTIAL MEMORY LEAK DETECTED (3 suspects)`, two of them the growing site
-  `OpDispatcher._try_replicate_spec_for_scalar_tensor`.
-- `preflight --torch` gives only an unrelated warning (fused AdamW ran foreach); the host leak is
-  found by plain `preflight`.
-- On 2026-11-14 (`run --torch`, build of that date): `POTENTIAL MEMORY LEAK DETECTED (3 suspects)`,
-  `OpDispatcher._try_replicate_spec_for_scalar_tensor` (`_dispatch.py:694` and `:692`) and a tuple
-  `<lambda>`, each in growth windows 3 and 5 of 5; the workload's live `DTensorSpec` count rose
-  8,006 -> 480,006 and worker RSS by 330 MB.
+### memsage run report
+
+`memsage run --no-live` on build `f686ae99`, 2026-11-25, rendered afterwards with `memsage report`.
+
+```text
+memsage · torch · rank 0 · <host> · overhead not measured   collector 34.1 ms CPU/s, peak RSS 77.5 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (no target process sample)
+No sustained CUDA growth over steps 3-6,001
+
+CPU MEMORY
+  host peak       1,535.8 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        58.0 MiB          highest allocated bytes observed during recorded step 1; includes the in-step
+                                    maximum
+  allocator peak  58.0 MiB          the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   66.0 MiB          allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  57.4 MiB          tracked requested bytes; step 1 in optimizer; steady 57.9 MiB in backward (steps
+                                    2-3), -0.5 MiB; startup 57.4 MiB in optimizer; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen); peak moved 1 times, last optimizer -> backward at
+                                    step 2
+    INTERMEDIATE  20.1 MiB          35% of the peak
+    ACTIVATION    18.9 MiB          33% of the peak
+    AUTOGRAD      18.2 MiB          32% of the peak
+    call site     10.0 MiB          FSDPParam._init_sharded_param:390 (torch) <- <module>:37 <- <module>:21; ACTIVATION;
+                                    17% of the peak; from step 1's startup peak
+    call site     10.0 MiB          DefaultAllocMixin.allocate:59; AUTOGRAD; 17% of the peak
+    call site     10.0 MiB          Adam._init_group:178 (torch) <- step:56 <- <module>:66 <- <module>:21; INTERMEDIATE;
+                                    17% of the peak
+    call site     10.0 MiB          Adam._init_group:182 (torch) <- step:56 <- <module>:66 <- <module>:21; INTERMEDIATE;
+                                    17% of the peak
+    call site     9.1 MiB           Linear.forward:134 (torch) <- step:54 <- <module>:66 <- <module>:21; ACTIVATION; 16%
+                                    of the peak
+    other sites   8.2 MiB           14% of the peak
+  cuda:0 allocator at peak
+                  64.0 MiB          reserved; read at the boundary after step 1; allocated 57.5 MiB, active 57.5 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 6.5 MiB: 6.5 MiB
+                                    in split blocks, 0 MiB other; outside the allocator unavailable (no target process
+                                    sample)
+  cuda:0 outside the allocator
+                  unavailable (no target process sample)
+                                    outside the allocator: not judged (no target process sample)
+  cuda:0 outside the step
+                  19.6 MiB          tracked requested bytes, not in the step peaks; setup 19.6 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 57.4 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 810 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 99.7%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (3 suspects)                    ║
+║     Evidence: potential leak at                                    ║
+║               OpDispatcher._try_replicate_spec_for_scalar_tensor   ║
+║               (torch/distributed/tensor/_dispatch.py:694)          ║
+╚════════════════════════════════════════════════════════════════════╝
+Suspect #1  [GROWING SITE]  OpDispatcher._try_replicate_spec_for_scalar_tensor (torch/distributed/tensor/_dispatch.py:694)
+  Evidence      : potential leak at
+                  OpDispatcher._try_replicate_spec_for_scalar_tensor
+                  (torch/distributed/tensor/_dispatch.py:694); in 3 growth windows
+  Window 1      : 6.7 MiB not freed of 11.6 MiB allocated; 58% of its first-half
+                  bytes kept (cut: deadline)
+  Window 2      : 5.7 MiB not freed of 9.9 MiB allocated; 58% of its first-half
+                  bytes kept (cut: deadline)
+  Window 3      : 5.1 MiB not freed of 8.9 MiB allocated; 58% of its first-half
+                  bytes kept (cut: deadline)
+  Native stack  : python3.12+0x13de525 <- libtorch_python.so+0x40ed49 <-
+                  python3.12+0x13d9608 <- libtorch_python.so+0x40e0fb (27 of 27
+                  unwound samples)
+Suspect #2  [GROWING SITE]  OpDispatcher._try_replicate_spec_for_scalar_tensor (torch/distributed/tensor/_dispatch.py:692)
+  Evidence      : potential leak at
+                  OpDispatcher._try_replicate_spec_for_scalar_tensor
+                  (torch/distributed/tensor/_dispatch.py:692); in 3 growth windows
+  Window 1      : 5.5 MiB not freed of 8.5 MiB allocated; 64% of its first-half
+                  bytes kept (cut: deadline)
+  Window 2      : 4.7 MiB not freed of 7.3 MiB allocated; 64% of its first-half
+                  bytes kept (cut: deadline)
+  Window 3      : 4.2 MiB not freed of 6.5 MiB allocated; 64% of its first-half
+                  bytes kept (cut: deadline)
+  Native stack  : python3.12+0x13de741 <- python3.12+0x13d9608 <-
+                  python3.12+0x13ee5ab <- python3.12+0x13ea88a (21 of 21 unwound
+                  samples)
+Suspect #3  [GROWING SITE]  <lambda> (<string>:1)
+  Evidence      : potential leak at <lambda> (<string>:1); in 3 growth windows
+  Window 1      : 5.5 MiB not freed of 5.5 MiB allocated; 100% of its first-half
+                  bytes kept (cut: deadline)
+  Window 2      : 4.7 MiB not freed of 4.7 MiB allocated; 100% of its first-half
+                  bytes kept (cut: deadline)
+  Window 3      : 4.2 MiB not freed of 4.2 MiB allocated; 100% of its first-half
+                  bytes kept (cut: deadline)
+  Native stack  : python3.12+0x13de525 <- python3.12+0x14469a6 <-
+                  python3.12+0x13de2e7 <- python3.12+0x13dddc3 (17 of 17 unwound
+                  samples)
+Status: POTENTIAL MEMORY LEAK DETECTED (3 suspects)
+```
+
+Key lines:
+
+- `Suspect #1 [GROWING SITE] OpDispatcher._try_replicate_spec_for_scalar_tensor
+  (torch/distributed/tensor/_dispatch.py:694)` and `Suspect #2` at `:692`, each in 3 growth
+  windows: the DTensor dispatcher keeps allocating memory it does not free.
+- `Suspect #3 [GROWING SITE] <lambda> (<string>:1)`: a third growing site with no source file.
+- `No sustained CUDA growth over steps 3-6,001`: the leak is not in GPU memory.
+
+### memsage preflight report
+
+`memsage preflight` on build `09b2623d`, 2026-11-27, rendered afterwards with `memsage report`.
+
+```text
+preflight: POTENTIAL LEAK
+  Potential leak at distributed/tensor/_dispatch.py:694 (_try_replicate_spec_for_scalar_tensor): grew 121.4 MiB over 626.446 s (pid 156773)
+  Potential leak at <string>:1 (<lambda>): grew 28.0 MiB over 615.206 s (pid 156773)
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    156773   156764 root    577.8 MiB  557.3 MiB  complete  <case>/pytorch-fsdp2-...
+host-memory analyses of pid 156773 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention, holders; memsage report --verbose
+
+=== MemSage native memory growth (pid 156773) ===
+(code locations, native code or the Python function that allocated
+ Python objects, whose live bytes rose by at least 4.0 KiB in at least half
+ of the steps after step 2
+ and in one of the last 2; the memory may still be in use)
+Potential leak at distributed/tensor/_dispatch.py:694 (_try_replicate_spec_for_scalar_tensor)
+  grew 121.4 MiB over 626.446 s; 121.4 MiB live in 2,040,803 allocations at its highest point
+  Python objects allocated in this function; Python caller: pytorch-fsdp2-dtensorspec-leak/workloads/w1_train.py:56 (step)
+Potential leak at <string>:1 (<lambda>)
+  grew 28.0 MiB over 615.206 s; 28.0 MiB live in 408,176 allocations at its highest point
+  Python objects allocated in this function; Python caller: pytorch-fsdp2-dtensorspec-leak/workloads/w1_train.py:56 (step)
+```
+
+Key lines:
+
+- `Potential leak at distributed/tensor/_dispatch.py:694 (_try_replicate_spec_for_scalar_tensor):
+  grew 121.4 MiB over 626.446 s`.
+- `121.4 MiB live in 2,040,803 allocations at its highest point`: millions of small objects, about
+  340 per step.
+- `Python caller: pytorch-fsdp2-dtensorspec-leak/workloads/w1_train.py:56 (step)`: the optimizer step.
 
 ### How MemSage points to the problem
 
-The report shows host memory growing steadily during training, allocated in PyTorch's DTensor
+The reports show host memory growing steadily during training, allocated in PyTorch's DTensor
 dispatcher at `_try_replicate_spec_for_scalar_tensor`, millions of small allocations called from the
 optimizer step. That function builds a new `OpSchema` and `DTensorSpec` for the step-count scalar of
 each parameter, so the user learns that per-step DTensor metadata created for the fused optimizer is
 never released. It narrows the search to the fused-AdamW dispatch path; switching to foreach AdamW or
 upgrading to torch 2.13.0 (which contains PR #181792) avoids it. The leaked C++ reference itself is
 not shown.
-
-### Control
-
-Not rerun on the 2026-11-25/27 builds. On 2026-11-14 (`run --torch`, build of that date, 6,000 steps)
-torch 2.13.0 was `NO LEAK DETECTED`, no growing site in 2 growth windows (`DTensorSpec` 86 -> 86, RSS
-+10 MB).
-
-### What the report does and does not say
-
-- It names the upstream site that creates the leaked objects and that it grows with every step.
-- It does not name what holds them (a missing reference release in torch's C++ comparison key), or
-  the object type `DTensorSpec`.
-- The fixed comparison shows the trigger is not executed on 2.13.0, not that the objects are
-  released.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-10-24 | none | 21-run matrix | 21/21 valid, reproduced |
-| 2026-11-14 | build of that date | `run --torch`, bug x1, fixed x1, 6,000 steps | bug `POTENTIAL MEMORY LEAK DETECTED (3 suspects)`; fixed `NO LEAK DETECTED` |
-| 2026-11-25 | `f686ae99` | `run`, bug x1 | `POTENTIAL MEMORY LEAK DETECTED (3 suspects)` |
-| 2026-11-27 | `09b2623d` | plain `preflight`, bug x1 | `POTENTIAL LEAK` at `_dispatch.py:694`, 121.4 MiB |

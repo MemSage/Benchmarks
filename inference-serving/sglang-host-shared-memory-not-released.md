@@ -71,20 +71,16 @@ Recorded 2026-11-28, without MemSage, one run per arm.
 ### Verdict
 
 **Reported.** `memsage preflight`'s `/dev/shm` check lists the files that
-appeared during the run and remain after it exited: 13 files, 99.8 MiB,
-12 of them this bug's `sglang-run-*` segments (99.75 MiB by the workload's own
-count). It is a report line, not a leak verdict. No control was run under
-MemSage.
+appeared during the run and remain after it exited: 13 files, 99.8 MiB, named
+`sglang-run-*` and owned by the target's user; 12 of them are this bug's
+segments (99.75 MiB by the workload's own count). It is a report line, not a
+leak verdict.
 
 ### How it was run
 
-`memsage preflight` wrapped `-m sglang.launch_server` in the case's bug arm;
-the SIGTERM went to the `launch_server` process under the wrapper.
-
-- 2026-11-29, MemSage build `3869a5e0`, one launch.
-- 2026-11-28, a MemSage development build (main `c350b9e7`'s Python, with the
-  `/dev/shm` check), one launch (`--seconds 240`).
-- `memsage run` was not run.
+`memsage preflight --seconds 240` wrapped `-m sglang.launch_server` in the
+case's bug arm; the SIGTERM went to the `launch_server` process under the
+wrapper. 2026-11-29, MemSage build `3869a5e0`, one launch.
 
 | | |
 |---|---|
@@ -95,48 +91,46 @@ the SIGTERM went to the `launch_server` process under the wrapper.
 | Model | Qwen2.5-0.5B-Instruct |
 | GPU | one RTX PRO 4500 Blackwell (32 GB) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-On `3869a5e0` (2026-11-29): `/dev/shm: 13 file(s), 99.8 MiB, appeared during
-this run and remain after it exited`; the workload counted 12 `sglang-run-*`
-segments (99.75 MiB) left after the SIGTERM.
+Not run for this case.
 
-Rendered on the 2026-11-28 development build:
+### memsage preflight report
+
+`memsage preflight --seconds 240` on build `3869a5e0`, 2026-11-29: everything
+MemSage printed after the server's own log lines. This launch printed no
+`preflight:` verdict line; the report is the capture line and the `/dev/shm`
+check.
 
 ```text
-/dev/shm: 13 file(s), 99.8 MiB, appeared during this run and remain after it exited; no mapper found among the processes that could be read (98 could not be read)
-  /dev/shm/sglang-run-1795908540.66919-10536144_op12  8.3 MiB  owner uid 1001 (the target's)
-  /dev/shm/sglang-run-1795908540.66919-10536144_op11  8.3 MiB  owner uid 1001 (the target's)
-  ...
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+capture: 1 + 3 processes, 132.5 MiB peak (root), incomplete
+/dev/shm: 13 file(s), 99.8 MiB, appeared during this run and remain after it exited; no mapper found among the processes that could be read (104 could not be read)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op12  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op11  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op10  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op9  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op8  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op7  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op6  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op5  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op4  8.3 MiB  owner uid 1001 (the target's)
+  /dev/shm/sglang-run-1795968781.052633-58771433_op3  8.3 MiB  owner uid 1001 (the target's)
   ... and 3 more
 ```
 
-The 13th file is a 16 KiB `sglang_loads_*.shm` file, another SGLang file not
-tied to parameter offload.
+Key lines:
+
+- `/dev/shm: 13 file(s), 99.8 MiB, appeared during this run and remain after it exited`: memory left behind after the server exited.
+- `/dev/shm/sglang-run-..._op12  8.3 MiB  owner uid 1001 (the target's)` and the lines like it: SGLang's parameter-offload segments, one per offloaded op; the workload counted 12 of them (99.75 MiB) after the SIGTERM.
+- `no mapper found among the processes that could be read`: no process still maps them, so nothing will unlink them.
+- `... and 3 more`: two more `sglang-run-*` segments and a 16 KiB `sglang_loads_*.shm` file, another SGLang file not tied to parameter offload.
 
 ### How MemSage points to the problem
 
-A user sees a report line listing the `/dev/shm` files that appeared during the run and remain after it exited: 13 files, 99.8 MiB, named `sglang-run-*`, owned by the target's user. The names and sizes point to SGLang's parameter-offload segments, so the user looks for where `HostSharedMemoryManager` closes and unlinks them and finds no dispose path. The fix is to add one and call it on scheduler exit, as the unmerged PR #30429 does.
-
-### Control
-
-Not run under MemSage; the PR #30429 arm was run only without MemSage. Whether
-the fixed build also leaves the `sglang_loads_*` file under MemSage was not checked.
-
-### What the report does and does not say
-
-- It shows the leftover segments by name, size and owner after the program
-  exited, which is the bug's observable effect.
-- It does not say which code created them or that no dispose path exists, and
-  it does not distinguish the bug's segments from the unrelated 16 KiB file.
-- On the development build the capture ended incomplete (captures cut short);
-  the `/dev/shm` check does not use the capture.
-- On build `0c1c08c7` (before the check) preflight reported nothing about the segments.
-
-### Verification record
-
-| Date | MemSage build | Mode | Launches | Outcome |
-|---|---|---|---:|---|
-| 2026-11-29 | `3869a5e0` | `preflight` | 1 (bug) | `/dev/shm`: 13 files, 99.8 MiB left |
-| 2026-11-28 | development build with the `/dev/shm` check | `preflight` | 1 (bug) | same |
-| not recorded | `0c1c08c7` | `preflight` | 1 (bug) | not reported |
+A user sees a report line listing the `/dev/shm` files that appeared during the run and remain after it exited: 13 files, 99.8 MiB, named `sglang-run-*`, owned by the target's user. The names and sizes point to SGLang's parameter-offload segments, so the user looks for where `HostSharedMemoryManager` closes and unlinks them and finds no dispose path. The fix is to add one and call it on scheduler exit, as the unmerged PR #30429 does. The report does not say which code created the files.

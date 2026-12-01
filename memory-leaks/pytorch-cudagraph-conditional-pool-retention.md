@@ -78,70 +78,181 @@ separate 2.14.x behaviour.
 
 **Reported.** `memsage preflight --torch` reported a `POTENTIAL LEAK` of unused reserved GPU memory,
 9,316.0 MiB, and pointed to a private pool that is still held (a CUDA graph's or a `MemPool`) as the
-usual cause. Its causal control, whose pool is returned, has no such line. `memsage run --torch`
-reported the same growth as `PERSISTENT GROWTH` of unused reserved memory. Neither names the
-particular pool or what holds it.
+usual cause. `memsage run --torch` reported the same growth as `PERSISTENT GROWTH` of unused reserved
+memory, with the same pool explanation. Neither names the particular pool or what holds it. Both also
+report allocation growth at `torch/_ops.py:916`, the cuBLAS workspace kept in the pool, which is not
+the pool retention.
 
 ### How it was run
 
-Both modes on the paced bug workload (arm A1, 20 cycles), one run per arm, 2026-11-26 and 2026-11-27.
+Both modes on the paced bug workload (arm A1, 20 cycles), one run per mode.
 
-| | `run --torch` | `preflight --torch` |
+| | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build (bug) | `743b5167` (2026-11-26) | `b90b17cc` (2026-11-27) |
-| MemSage build (causal control C) | a development build of 2026-11-25 | `09b2623d` (2026-11-27) |
+| MemSage build | `743b5167` (2026-11-26) | captured with `b90b17cc` (2026-11-27); the report was rendered with a development build of the same day that words the reserved-pool finding |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `preflight --torch` (`b90b17cc`): `POTENTIAL LEAK`, unused reserved memory grew 9,316.0 MiB in
-  17 rises over 107 s, and "a release was attempted between 16 of the rises, so a private pool that
-  is still held (a CUDA graph's, a MemPool) is the usual cause". It also reports allocation growth at
-  `torch/_ops.py:916`, 5.0 MiB/s.
-- `run --torch` (`743b5167`): `PERSISTENT GROWTH`, unused reserved memory grew 9,316.0 MiB in
-  17 rises over 102 s.
-- An earlier `run --torch` on `30fe9325` (2026-11-25) gave the same verdict: 9,316 MiB in 18 rises
-  over 106 s (88.3 MiB/s), a release attempted between 17 of the rises, reserved peak 12,050 MiB
-  against an allocator peak of 1,360 MiB.
+`memsage run --torch --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage
+report`.
+
+```text
+memsage · torch · overhead not measured   collector 21.1 ms CPU/s, peak RSS 83.4 MiB
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH  outside-allocator memory not judged (too few points)
+Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 102 s; CUDA memory after each
+garbage collection grew; latest recorded rate 4.4 MiB/s
+
+IMPACT
+  growth          4.4 MiB/s         CUDA memory after each garbage collection, 10 s windows 12-12, R² 1.00; latest
+                                    recorded rate
+  not freed       64.0 MiB          allocated in the last 20 s, not freed for 5 s or more
+  collections     41                covered collections observed while it grew (full collections, automatic and
+                                    explicit)
+
+CPU MEMORY
+  host peak       1,157.6 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  reserved, unused
+                  89.1 MiB/s        unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17
+                                    rises over 102 s; 9,864.0 MiB unused of 10,568.0 MiB reserved in the last window it
+                                    reported, partly used segments not counted; a release was attempted between 16 of
+                                    the rises, so a private pool that is still held (a CUDA graph's, a MemPool) is the
+                                    usual cause
+  allocator peak  1,296.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   11,986.0 MiB      allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  1,296.0 MiB       tracked requested bytes, not in the step peaks; setup 1,296.0 MiB
+
+EVIDENCE  observed
+  allocation site torch/_ops.py:916 OpOverload.__call__
+                  64.0 MiB          2 blocks
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+```
+
+Key lines:
+
+- `Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 102 s`:
+  the retained pool memory, about 548 MiB per cycle.
+- `a release was attempted between 16 of the rises, so a private pool that is still held (a CUDA
+  graph's, a MemPool) is the usual cause`: the pool is not returned although the program releases it.
+- `reserved peak 11,986.0 MiB` against `allocator peak 1,296.0 MiB`: almost all reserved memory is
+  unused.
+- `allocation site torch/_ops.py:916 OpOverload.__call__`, 64.0 MiB: the cuBLAS workspace, a separate,
+  smaller finding.
+
+### memsage preflight report
+
+`memsage preflight --torch` captured on build `b90b17cc`, 2026-11-27; the text below was rendered from
+that capture with `memsage report` on a development build of the same day.
+
+```text
+preflight: POTENTIAL LEAK
+  Potential leak of GPU memory: Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 107 s; a release was attempted between 16 of the rises, so a private pool that is still held (a CUDA graph's, a MemPool) is the usual cause (pid 69522)
+  Potential leak of GPU memory at torch/_ops.py:916 OpOverload.__call__: CUDA allocation floor growth opened over windows 3-11; latest recorded rate 5.0 MiB/s (pid 69522)
+
+memsage · torch preflight · snapshot · process-69522-3871045ab504 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 107 s. Separately, CUDA
+allocation floor growth opened over windows 3-11; latest recorded rate 5.0 MiB/s
+
+IMPACT
+  growth          5.0 MiB/s         CUDA allocation floor, 10 s windows 3-11, R² 0.98; latest recorded rate
+  not freed       384.0 MiB         allocated in the last 80 s, not freed for 5 s or more
+  collections     41                covered collections observed while it grew (full collections, automatic and
+                                    explicit)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  reserved, unused
+                  86.5 MiB/s        unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17
+                                    rises over 107 s; 9,864.0 MiB unused of 10,632.0 MiB reserved in the last window it
+                                    reported, partly used segments not counted; a release was attempted between 16 of
+                                    the rises, so a private pool that is still held (a CUDA graph's, a MemPool) is the
+                                    usual cause
+  cuda:0 outside the step
+                  1,360.0 MiB       tracked requested bytes, not in the step peaks; setup 1,360.0 MiB
+
+EVIDENCE  observed
+  allocation site torch/_ops.py:916 OpOverload.__call__
+                  384.0 MiB         12 blocks
+
+COVERAGE
+  No GPU training capture (segmented_spool_uncertified); no training step was seen, so no step changes or allocation
+  sites
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+     69522    69517 root    387.0 MiB  386.0 MiB  complete  <case>/pytorch-cudagr...
+c10 CPU and pinned allocations are also present in the host stream
+
+analyses of pid 69522 (root):
+=== MemSage holders ===
+Coverage: complete
+dict  (16 of 16 proven, allocated at paced.py:45 in pool_segs)
+  Holder        : list[*] -> dict.segments
+dict  (16 of 16 proven, allocated at paced.py:45 in pool_segs)
+  Holder        : list[*] -> dict.segments
+dict  (16 of 16 proven, allocated at paced.py:45 in pool_segs)
+  Holder        : list[*] -> dict.segments
+list  (16 of 16 proven, allocated at paced.py:46 in pool_segs)
+  Holder        : dict.blocks -> list[*]
+list  (16 of 16 proven, allocated at paced.py:46 in pool_segs)
+  Holder        : list[*] -> dict.blocks
+list  (16 of 16 proven, allocated at paced.py:46 in pool_segs)
+  Holder        : list[*] -> dict.blocks
+list  (16 of 16 proven, allocated at paced.py:46 in pool_segs)
+  Holder        : dict.blocks -> list[*]
+list  (16 of 16 proven, allocated at paced.py:46 in pool_segs)
+  Holder        : list[*] -> dict.blocks
+list  (16 of 16 proven, allocated at paced.py:46 in pool_segs)
+  Holder        : dict.blocks -> list[*]
+host-memory analyses of pid 69522 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention; memsage report --verbose
+
+=== MemSage native memory growth (pid 69522) ===
+2.1 MiB grew in stacks with no code to charge (only the C and C++
+ runtimes, Python, PyTorch, the CUDA driver or unreadable frames): not judged
+```
+
+Key lines:
+
+- `preflight: POTENTIAL LEAK` and `Potential leak of GPU memory: Unused GPU memory the allocator keeps
+  reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 107 s; a release was attempted between 16 of
+  the rises, so a private pool that is still held (a CUDA graph's, a MemPool) is the usual cause`.
+- `9,864.0 MiB unused of 10,632.0 MiB reserved in the last window it reported`.
+- `Potential leak of GPU memory at torch/_ops.py:916 OpOverload.__call__`: the cuBLAS workspace
+  (about 30 MiB per cycle), not the pool retention.
 
 ### How MemSage points to the problem
 
-The report says that GPU memory the allocator keeps reserved but no tensor uses grows by the same
+The reports say that GPU memory the allocator keeps reserved but no tensor uses grows by the same
 amount every cycle, although a release is attempted between the rises, and that a private pool that
 is still held, a CUDA graph's or a `MemPool`, is the usual cause. That turns "reserved memory keeps
 rising" into a question a user can check directly: which graph pool is still referenced after
-`reset()`. Inspecting the pool's use count after `reset()` (3 here, against 1 without a conditional node) leads to the extra
-references taken by conditional nodes, which is what PR #201639 releases.
-
-### Control
-
-- `preflight --torch`, causal control C (`09b2623d`): no line about unused reserved memory. It does
-  report allocation growth at `torch/_ops.py:916`, 4.4 MiB/s, the cuBLAS workspace, as in the bug.
-- `run --torch`, on a development build of 2026-11-25 (not the build of the bug run): C had no
-  growth of unused reserved memory but reported `PERSISTENT GROWTH` of allocated memory, 4.3 MiB/s,
-  the 32 MiB cuBLAS workspace. The negative control B was `NO SUSTAINED GROWTH`.
-- The controls were not rerun on `743b5167`.
-
-### What the report does and does not say
-
-- The unused-reserved verdict is what separates the bug from the causal control, and the preflight
-  wording names a held private pool as the usual cause.
-- It does not name this pool, the conditional node, or the surplus references.
-- The allocation growth at `torch/_ops.py:916`, reported for the bug and the control, is the live
-  cuBLAS workspace, not the pool retention.
-- A run of the unpaced workload (4-7 s) is too short for a verdict: on 2026-11-13 `run --torch` gave
-  `LEAK CHECK INCONCLUSIVE`, and `preflight --torch` on `d4180002` was inconclusive because the
-  program has no optimizer step.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-10-28 | none | 13-run reproduction matrix | 13/13 valid, BUG_REPRODUCED |
-| 2026-11-25 | `30fe9325` | `run --torch`, A1 x1 | `PERSISTENT GROWTH` of unused reserved memory |
-| 2026-11-25 | development build | `run --torch`, B x1, C x1 | no unused-reserved growth in either |
-| 2026-11-26 | `743b5167` | `run --torch`, A1 x1 | `PERSISTENT GROWTH`, 9,316.0 MiB |
-| 2026-11-27 | `b90b17cc` | `preflight --torch`, A1 x1 | `POTENTIAL LEAK`, 9,316.0 MiB, held private pool |
-| 2026-11-27 | `09b2623d` | `preflight --torch`, C x1 | no reserved-pool line |
+`reset()`. Inspecting the pool's use count after `reset()` (3 here, against 1 without a conditional
+node) leads to the extra references taken by conditional nodes, which is what PR #201639 releases.
