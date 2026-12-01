@@ -79,7 +79,7 @@ that fp32 moments would avoid it.
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) |
+| MemSage build | `30fe9325` (MemScope analysis and deep provider) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Megatron-LM `d2b0e35`, TransformerEngine 2.20.2 (built against CUDA 13.0), Triton 3.8.0 |

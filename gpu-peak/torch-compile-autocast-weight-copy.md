@@ -86,14 +86,14 @@ copy each added at the step with the graphs alive and removed at the next.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemSage build `30fe9325`, MemScope analysis and deep provider |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 (the case pins 2.9.1+cu130; its version check was bypassed) |
 | Libraries | not recorded separately for this run |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
 Earlier record (2026-10-22): `memsage preflight training` over a 3-step window, MemSage build
-`74aaa80a` (1.19.3), CPython 3.12.15, torch 2.9.1+cu130, triton 3.5.1, same GPU model.
+`74aaa80a`, CPython 3.12.15, torch 2.9.1+cu130, triton 3.5.1, same GPU model.
 
 ### memsage run report
 
@@ -227,8 +227,8 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight training --steps 3` on the bug program, 2026-10-22, MemSage build `74aaa80a`
-(1.19.3), torch 2.9.1+cu130; one of 3 launches, which gave identical increments. Only the JSON report
+`memsage preflight training --steps 3` on the bug program, 2026-10-22, MemSage build `74aaa80a`,
+torch 2.9.1+cu130; one of 3 launches, which gave identical increments. Only the JSON report
 was kept; below, from `memsage preflight report --json` (as pruned into the case's fixtures),
 trimmed. The increment vectors are indexed by MemSage's categories in the order UNKNOWN, PARAMETER,
 OPTIMIZER_STATE, INPUT, TEMPORARY, ACTIVATION, GRADIENT, AUTOGRAD_DETAIL, INTERMEDIATE, PREEXISTING,

@@ -78,7 +78,7 @@ the workload binds the PEFT model and AdamW; then `memsage report --json`. One l
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `f6c62773` (2026-11-24); earlier MemSage build `e04d703d3` (2026-11-14); one-launch rerun on MemSage build `8b9fd7b1` (2026-11-23) |
+| MemSage | MemSage build `f6c62773` (2026-11-24); earlier MemSage build `e04d703d3` (2026-11-14); one-launch rerun on MemSage build `8b9fd7b1` (2026-11-23) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cu130 |
 | Libraries | PEFT 0.10.0, mamba_ssm 2.3.2.post1, causal_conv1d 1.7.0, transformers 4.57.1 |

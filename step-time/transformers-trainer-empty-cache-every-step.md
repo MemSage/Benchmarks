@@ -97,7 +97,7 @@ names the per-step site.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
+| MemSage | MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | transformers 4.41.2; accelerate 0.30.1 |

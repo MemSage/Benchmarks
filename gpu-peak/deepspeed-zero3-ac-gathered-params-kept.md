@@ -86,7 +86,7 @@ launches) gave the same peak in backward, with the same gather site at 1,472.0 M
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis) |
+| MemSage build | `30fe9325` (MemScope analysis) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | DeepSpeed 0.19.9, Triton 3.8.0 |

@@ -25,7 +25,9 @@ is not.
 Partly known. `polars/__init__.py:46` sets the environment variable `_RJEM_MALLOC_CONF` to its own
 value plus the existing one. The environment belongs to the process, so every import makes the value
 39 bytes longer and the old copies stay. Unsetting the variable after each round, without MemSage,
-halved the growth (126 -> 63 MB from round 20 on; one run each). The other half is not explained.
+halved the growth in separate 1,500-round runs (RSS growth from round 20 on: 126 MB with the variable
+set, 63 MB unset; one run each). The 150-round figures above come from a different run. The other
+half is not explained.
 
 ### Reproduction
 

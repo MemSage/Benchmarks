@@ -83,7 +83,7 @@ window were another process's, so there was no GPU-queue finding, which the verd
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `b25bd394`, with MemScope analysis and the deep provider |
+| MemSage | MemSage build `b25bd394`, with MemScope analysis and the deep provider |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | Lightning `dae60cc8`, rich 14.2.0, torchmetrics 1.8.2 |

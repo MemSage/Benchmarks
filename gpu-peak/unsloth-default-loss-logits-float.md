@@ -79,7 +79,7 @@ call site.
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) |
+| MemSage build | `30fe9325` (MemScope analysis and deep provider) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.10.0+cu130 |
 | Libraries | unsloth 2026.5.2, unsloth_zoo 2026.5.1, transformers 5.5.0, peft 0.21.2, trl 0.24.0 |

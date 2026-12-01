@@ -83,7 +83,7 @@ each, 2026-11-22, through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (1.0.0, a MemSage development build) |
+| MemSage build | `504d6cfb` (a MemSage development build) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; torchvision 0.29.1+cu130 and its v0.29.1 references |

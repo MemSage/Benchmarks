@@ -94,7 +94,7 @@ through the case's controller; it stopped at step 5 of 8, so the workload's own 
 
 | | `preflight`, 2026-11-23 | `run`, 2026-11-22 |
 |---|---|---|
-| MemSage build | `f6c62773` (1.0.0, a MemSage development build) | `504d6cfb` (1.0.0, a MemSage development build) |
+| MemSage build | `f6c62773` (a MemSage development build) | `504d6cfb` (a MemSage development build) |
 | Python | CPython 3.12.8 | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 | Triton 3.8.0 |

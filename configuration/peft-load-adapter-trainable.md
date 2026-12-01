@@ -83,7 +83,7 @@ used the earlier command form (`preflight run --checks E11`). CPU only.
 
 | | |
 |---|---|
-| MemSage | 1.19.3, MemSage build `e88efde6` (2026-10-25); MemSage build `16704b9f` (packaged runs, 2026-10-16) |
+| MemSage | MemSage build `e88efde6` (2026-10-25); MemSage build `16704b9f` (packaged runs, 2026-10-16) |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | PEFT fix parent `15c0feda` and 0.20.0 (bug), fix commit `fe85c550` and 0.21.0 (fixed); transformers 5.17.0, accelerate 1.15.0 |

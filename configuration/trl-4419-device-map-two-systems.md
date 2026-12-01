@@ -82,7 +82,7 @@ reserved bytes) at bind and at every step boundary.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `a5e580af6` |
+| MemSage | MemSage build `a5e580af6` |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 |
 | Libraries | transformers 5.8.0, accelerate 1.13.0, safetensors 0.8.0 |

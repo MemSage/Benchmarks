@@ -100,7 +100,7 @@ blocks, without giving a verdict on it.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` with the merged Python files of `037a328f` (`preflight`); MemSage build `ea27d0a7`, a development build of 2026-11-28 (`run`) |
+| MemSage | MemSage build `3595f207` with the merged Python files of `037a328f` (`preflight`); MemSage build `ea27d0a7`, a development build of 2026-11-28 (`run`) |
 | Python | CPython 3.12.7 |
 | Application | Harbor 0.22.0, mini-swe-agent 2.4.6 |
 | Hardware | CPU only, Linux x86_64 |

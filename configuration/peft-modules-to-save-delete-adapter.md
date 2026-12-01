@@ -91,7 +91,7 @@ this build.
 
 | | |
 |---|---|
-| MemSage | 1.19.3, MemSage build `e88efde6` (2026-10-25); earlier MemSage build `16704b9f` (2026-10-14) |
+| MemSage | MemSage build `e88efde6` (2026-10-25); earlier MemSage build `16704b9f` (2026-10-14) |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | PEFT 0.21.0 (bug) and 0.21.0 + fix hunk (fixed), transformers 5.17.0, accelerate 1.15.0 |

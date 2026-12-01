@@ -88,7 +88,7 @@ below is the first).
 
 | | |
 |---|---|
-| MemSage build | 1.0.0 development builds: `5efbc4f3` (`preflight`); `d87fda2e` (`run`) |
+| MemSage build | development builds: `5efbc4f3` (`preflight`); `d87fda2e` (`run`) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.11.0+cu130 |
 | NCCL | 2.28.9 |

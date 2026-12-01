@@ -94,7 +94,7 @@ MemSage's `TrainerCallback` binding the model Axolotl loaded; then `memsage repo
 
 | | |
 |---|---|
-| MemSage | 1.19.3, MemSage build `8f49d549` (2026-10-22); MemSage build `e3390c95` (2026-10-25); later rerun on MemSage build `bb435e6aa` |
+| MemSage | MemSage build `8f49d549` (2026-10-22); MemSage build `e3390c95` (2026-10-25); later rerun on MemSage build `bb435e6aa` |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cu130 |
 | Libraries | Axolotl 0.13.2, Transformers 4.57.6, PEFT 0.18.1, TRL 0.27.0, bitsandbytes 0.49.1, Accelerate 1.12.0, DeepSpeed 0.19.7 |

@@ -74,14 +74,13 @@ tunable to load under MemSage.
 
 | | |
 |---|---|
-| MemSage | 1.19.3 |
 | Python | CPython 3.14.4 |
 | Library | pyo3 0.29 via the PyO3 fork at `17b64a5e`; a minimal reproducer extension |
 | Platform | Linux x86_64 |
 
 ### memsage run report
 
-`memsage run` on the bug (`N=4`), MemSage 1.19.3, 2026-10-15. Excerpt as recorded; the full report was
+`memsage run` on the bug (`N=4`), 2026-10-15. Excerpt as recorded; the full report was
 not kept. This is the case controller's summary of the run, which quotes MemSage's finding; its first
 line (the extension's path) is left out.
 

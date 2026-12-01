@@ -78,9 +78,6 @@ Some examples of what users see:
 - **Hardware.** One NVIDIA RTX PRO 4500 Blackwell (32 GB) on Linux. Cases that need no GPU ran on
   the host CPU (an Intel Core Ultra 9 285K), and their files say "CPU only". PyTorch 2.8 to 2.14,
   CUDA 12.8 and 13.0, CPython 3.12 to 3.14.
-- **MemSage version.** MemSage 1.0.0 development builds from October and November 2026. Each case
-  file names the build and date of its run. Where a result came from a build before a change was
-  merged, or where a control was run on an earlier build, the case file says so.
 - **Only reported bugs.** This page lists only the bugs MemSage reports. Bugs it does not yet report
   are left out.
 

@@ -81,7 +81,7 @@ launches) gave the same peak in backward, with both Adam states as one 3,769.2 M
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) |
+| MemSage build | `30fe9325` (MemScope analysis and deep provider) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | transformers 5.22.2, Triton 3.8.0 |

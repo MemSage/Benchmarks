@@ -76,13 +76,13 @@ not run this workload on an earlier build.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemSage build `30fe9325`, MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-`memsage preflight --torch` was run once, on 2026-11-03, MemSage build `0ac10780` (1.0.0) built with a
+`memsage preflight --torch` was run once, on 2026-11-03, MemSage build `0ac10780` built with a
 workaround compiler flag (`-fno-optimize-sibling-calls`), driver 615.71.09; it was not run on
 2026-11-25.
 

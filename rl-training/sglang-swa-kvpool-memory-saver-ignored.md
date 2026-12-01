@@ -93,12 +93,12 @@ every training step although it can release its memory. The SGLang server run al
   went from 26,104 MiB generating to 25,502 MiB during training in round 1, and from 26,150 to
   25,504 MiB in round 2.
 - `memsage run --torch --no-live -m sglang.launch_server …` on the server alone (generate, release,
-  12 GiB trainer probe, resume), 2026-11-20, MemSage 1.0.0 build `d5dbd788` (deep build against
+  12 GiB trainer probe, resume), 2026-11-20, MemSage build `d5dbd788` (deep build against
   CUDA 13.0).
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` (`preflight`); build `d5dbd788` (`run`) |
+| MemSage | MemSage build `3595f207` (`preflight`); build `d5dbd788` (`run`) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | SGLang 0.5.10, torch_memory_saver 0.0.9, transformers 5.3.0, flashinfer 0.6.7.post2, triton 3.5.1 |

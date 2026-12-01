@@ -84,7 +84,7 @@ eligible steps when 60 s had passed).
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | MemSage build `3595f207` (a deep wheel with MemScope analysis) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | transformers `ad032352`; accelerate 1.13.0; tokenizers 0.22.2 |

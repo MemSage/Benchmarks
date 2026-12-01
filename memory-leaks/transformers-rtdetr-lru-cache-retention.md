@@ -19,8 +19,8 @@ a single module-level `functools.lru_cache` shared by every instance. Because th
 `self`, each cache key holds the model. After `del model` and `gc.collect()`, every RT-DETR v2 model
 that ran a forward stays alive with all its weights until 32 newer entries evict it. In the
 reproduction, each create/use/delete cycle leaves one more inner model alive: live tensor memory
-grows by the 171,436,952 B of weights plus 552,400 B of cached results per cycle (+1,969.3 MiB after
-12 cycles). The fixed commit retains nothing.
+grows by the 171,436,952 B of weights plus 552,400 B of cached results per cycle, plus a one-time
+1 MiB (1,048,576 B) in the first cycle (+1,969.3 MiB after 12 cycles). The fixed commit retains nothing.
 
 ### Root cause
 
@@ -59,7 +59,8 @@ Without MemSage (2026-10-28), 22-run matrix, all valid, identical across repetit
 | No forward (x3) | 0 | 0 B | same |
 | 40 cycles | min(k, 32) | as above up to k = 32, then 0 B (oldest evicted) | 0 alive |
 
-After 12 cycles the bug holds +1,969.3 MiB of live tensors (5,249.7 MiB with 32 retained models), and
+After 12 cycles the bug holds +1,969.3 MiB of live tensors (5,249.7 MiB with 32 retained models), which
+includes a one-time 1 MiB allocated in the first cycle, and
 about 2.0 GB stays reserved after `empty_cache()`; fixed runs fall to 20-46 MiB reserved.
 
 ### Limitations

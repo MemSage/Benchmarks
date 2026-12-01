@@ -90,7 +90,7 @@ verdict 3/3) gave the same verdict; its reports were not kept.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
+| MemSage | MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | transformers `5206626c`; accelerate 1.13.0; tokenizers 0.22.2 |

@@ -89,7 +89,7 @@ limit (100 eligible steps spanning at least 60 s). The workload's own median ste
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | MemSage build `3595f207` (a deep wheel with MemScope analysis) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | datasets `a6d8f587`; pyarrow 21.0.0; numpy 2.3.3 |

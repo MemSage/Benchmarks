@@ -87,7 +87,7 @@ on 2026-11-20 (build `d5dbd788`, three launches) gave the same setup peak and ga
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) |
+| MemSage build | `30fe9325` (MemScope analysis and deep provider) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | transformers 5.22.2, DeepSpeed 0.19.9, Triton 3.8.0, NCCL 2.30.7 |

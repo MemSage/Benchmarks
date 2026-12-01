@@ -89,7 +89,7 @@ lacked a MemSage dependency; it is not a result.
 
 | | |
 |---|---|
-| MemSage build | `fa631ba8` (development build, 1.0.0) |
+| MemSage build | `fa631ba8` (development build) |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | Awex `bae15925`, Triton 3.5.1 |

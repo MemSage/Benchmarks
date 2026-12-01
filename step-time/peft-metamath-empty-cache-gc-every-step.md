@@ -90,7 +90,7 @@ segment releases per iteration.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | MemSage build `3595f207` (a deep wheel with MemScope analysis) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | PEFT v0.18.0, transformers 4.57.1, datasets 4.4.1, accelerate 1.11.0, bitsandbytes 0.48.2 |

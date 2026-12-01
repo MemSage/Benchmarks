@@ -91,7 +91,7 @@ CPU only.
 
 | | |
 |---|---|
-| MemSage | 1.19.3, MemSage build `991cefd5` (2026-10-26); MemSage build `16704b9f` (2026-10-16) |
+| MemSage | MemSage build `991cefd5` (2026-10-26); MemSage build `16704b9f` (2026-10-16) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | sentence-transformers 3.0.1 (bug) and 3.1.0 (fixed), transformers 4.44.2, accelerate 0.34.2, datasets 2.21.0 |

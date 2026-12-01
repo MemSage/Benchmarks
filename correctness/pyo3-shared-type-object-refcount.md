@@ -63,19 +63,19 @@ sharing, the precondition of the race, not the race itself.
 
 Under MemSage's runtime monitoring (`memsage run`), one full run on 2026-10-15: the bug arm
 (8 interpreters, 200,000 calls) through the case's controller. The shared-type check was in a MemSage
-development change on top of 1.19.3 at the time. The extension needs glibc's
+development change at the time. The extension needs glibc's
 `glibc.rtld.optional_static_tls` tunable to load under MemSage.
 
 | | |
 |---|---|
-| MemSage | 1.19.3 with a development change adding the shared-type check |
+| MemSage | a development change adding the shared-type check |
 | Python | CPython 3.14.4 |
 | Library | the PyO3 fork at `17b64a5e`; a reproducer extension |
 | Platform | Linux x86_64 |
 
 ### memsage run report
 
-`memsage run` on the bug, MemSage 1.19.3 with the shared-type check, 2026-10-15. Excerpt as recorded;
+`memsage run` on the bug, MemSage with the shared-type check, 2026-10-15. Excerpt as recorded;
 the full report was not kept.
 
 ```text
