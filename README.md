@@ -1,4 +1,4 @@
-# MemSage verified results
+# MemSage Verified Results
 
 These are 78 real bugs from open-source ML software. Each one was reproduced on a pinned
 environment and run under MemSage, and MemSage reported every one of them. The bugs come from
