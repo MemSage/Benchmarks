@@ -1,12 +1,12 @@
 # transformers: Trainer calls `torch.cuda.empty_cache()` every training step
 
-[← step-time](README.md) · [All results](../README.md)
+[← performance](README.md) · [All results](../README.md)
 
 ## Part 1: Problem analysis
 
 | | |
 |---|---|
-| Category | Training step time (memsage perf) |
+| Category | Performance (memsage perf) |
 | Application | transformers 4.41.2 with accelerate 0.30.1 on torch 2.9.1+cu128 |
 | Upstream report | [huggingface/transformers#31372](https://github.com/huggingface/transformers/issues/31372), closed 2024-06-21; introduced by [PR #28769](https://github.com/huggingface/transformers/pull/28769), fixed by [PR #31530](https://github.com/huggingface/transformers/pull/31530) (2024-06-21); [PR #31546](https://github.com/huggingface/transformers/pull/31546) later added the opt-in `torch_empty_cache_steps` |
 | Fix / control | transformers 4.41.2 with PR #31530's one-line removal applied |
@@ -81,7 +81,7 @@ Model-size sweep (one launch per arm): 1024 x 8, vocab 8,192, batch 8 x 512: +0.
 
 ### Verdict
 
-**Reported.** `memsage perf` gives an `allocator` step-time verdict on every bug launch: CUDA memory
+**Reported.** `memsage perf` gives an `allocator` performance verdict on every bug launch: CUDA memory
 calls take 30.3-30.7% of the step, and the verdict names `transformers/trainer.py:3241` as calling
 `torch.cuda.empty_cache()` every step, with the change to try "remove that torch.cuda.empty_cache()
 call". These are memsage perf (step time) findings, not memory findings.
@@ -134,7 +134,7 @@ NVML: all 9 samples in the series bins overlapping the window were this job's al
 
 Key lines:
 
-- "CUDA memory calls 30%" of step time, against 0.1% DataLoader wait: the allocator is the step-time
+- "CUDA memory calls 30%" of step time, against 0.1% DataLoader wait: the allocator is the performance
   cost.
 - "1. Each step spends 30% of its time in CUDA memory calls ... the caching allocator released 761
   segments; transformers/trainer.py:3241 calls torch.cuda.empty_cache() every step. Change to try:

@@ -1,12 +1,12 @@
 # datasets: torch formatting after `shuffle()` on an `IterableDataset` converts every example through Python
 
-[← step-time](README.md) · [All results](../README.md)
+[← performance](README.md) · [All results](../README.md)
 
 ## Part 1: Problem analysis
 
 | | |
 |---|---|
-| Category | Training step time (memsage perf) |
+| Category | Performance (memsage perf) |
 | Application | datasets at `a6d8f587` (4.1.1.dev0, the fix's first parent; 4.1.0 has the same `iterable_dataset.py`), pyarrow 21.0.0, torch 2.9.1+cu128 |
 | Upstream report | [huggingface/datasets#6637](https://github.com/huggingface/datasets/issues/6637) (datasets 2.16.1); fixed by [huggingface/datasets#7771](https://github.com/huggingface/datasets/pull/7771) (merged 2025-09-17 as `bd6b888f`, first released in 4.1.1) |
 | Fix / control | The same tree with `bd6b888f`'s diff applied (one file) |
@@ -76,7 +76,7 @@ process also peaked at 14.4 GiB resident, as its shuffle buffer holds Python obj
 
 ### Verdict
 
-**Reported.** On the one bug launch, `memsage perf` gives a `dataloader` step-time verdict: each step
+**Reported.** On the one bug launch, `memsage perf` gives a `dataloader` performance verdict: each step
 waits 37% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
 while it waits. These are memsage perf (step time) findings, not memory findings. Its advice, worker
 processes, is not the upstream fix, which is in datasets.

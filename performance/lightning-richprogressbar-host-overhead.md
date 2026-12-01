@@ -1,12 +1,12 @@
 # Lightning: `RichProgressBar` renders on the training thread at every batch
 
-[← step-time](README.md) · [All results](../README.md)
+[← performance](README.md) · [All results](../README.md)
 
 ## Part 1: Problem analysis
 
 | | |
 |---|---|
-| Category | Training step time (memsage perf) |
+| Category | Performance (memsage perf) |
 | Application | Lightning `dae60cc8` (2.6.0-26, the fix's parent; its `rich_progress.py` is identical to 2.6.0's), rich 14.2.0, torch 2.9.1+cu128 |
 | Upstream report | [Lightning-AI/pytorch-lightning#13937](https://github.com/Lightning-AI/pytorch-lightning/issues/13937) (closed 2025-12-19); fixed by [Lightning-AI/pytorch-lightning#21321](https://github.com/Lightning-AI/pytorch-lightning/pull/21321) (merged 2025-12-19, first released in 2.6.1) |
 | Fix / control | The same tree with PR #21321's diff applied (`rich_progress.py` equal to the fix commit's) |
@@ -68,7 +68,7 @@ refresh thread. Terminal output for 7,680 batches: 1.67 MB (bug) against 105-115
 
 ### Verdict
 
-**Reported.** `memsage perf` gives a `python_host` step-time verdict on the bug arm: about a third of
+**Reported.** `memsage perf` gives a `python_host` performance verdict on the bug arm: about a third of
 step time is spent in `rich`, in the callback `RichProgressBar.on_train_batch_end`, while the GPU has no
 queued work. It did so in 3 of 4 bug launches; the fourth measured the same share but gave no verdict,
 because another program used the GPU during it. These are memsage perf (step time) findings, not
