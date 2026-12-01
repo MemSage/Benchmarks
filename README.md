@@ -30,9 +30,6 @@ has two parts:
    (`memsage run`, `memsage preflight`, or `memsage perf`), with the lines that identify the
    bug, and how the report leads to the cause and the fix.
 
-In 12 cases the control was not run under MemSage, so false alarms on the fixed program were not
-checked there, and 2 cases have no control; the case file says so and its category table marks it.
-
 ## How MemSage helps find the problem
 
 MemSage is used in three ways:
