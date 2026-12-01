@@ -1,12 +1,12 @@
 # PEFT: the MetaMathQA training script calls `gc.collect()` and `torch.cuda.empty_cache()` after every step
 
-[← step-time](README.md) · [All results](../README.md)
+[← performance](README.md) · [All results](../README.md)
 
 ## Part 1: Problem analysis
 
 | | |
 |---|---|
-| Category | Training step time (memsage perf) |
+| Category | Performance (memsage perf) |
 | Application | PEFT v0.18.0 (`method_comparison/MetaMathQA/run.py`) with transformers 4.57.1, accelerate 1.11.0, torch 2.9.1+cu128 |
 | Upstream report | [huggingface/peft#2894](https://github.com/huggingface/peft/pull/2894), "ENH: Improve MetaMath training script runtime", merged 2025-11-13 as `90d3fc05`, first released in v0.19.0 |
 | Fix / control | v0.18.0's `run.py` with PR #2894's diff applied: no `gc.collect()`, `empty_cache()` every 10th step only |
@@ -77,7 +77,7 @@ Without MemSage, 2026-11-29, iterations 11-250:
 
 ### Verdict
 
-**Reported.** On the one bug launch, `memsage perf` gives an `allocator` step-time verdict: 8% of each
+**Reported.** On the one bug launch, `memsage perf` gives an `allocator` performance verdict: 8% of each
 step is in CUDA memory calls, and it names `run.py:302`, the per-step `torch.cuda.empty_cache()`. Its
 headline is a pace finding: the GPU had no queued work for a median 77% of the step. These are memsage
 perf (step time) findings, not memory findings. It does not name `gc.collect()`, the larger cost.

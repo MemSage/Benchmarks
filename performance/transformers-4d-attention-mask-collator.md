@@ -1,12 +1,12 @@
 # transformers: Trainer with a tokenizer pads per-sample 4D attention masks through nested Python lists
 
-[← step-time](README.md) · [All results](../README.md)
+[← performance](README.md) · [All results](../README.md)
 
 ## Part 1: Problem analysis
 
 | | |
 |---|---|
-| Category | Training step time (memsage perf) |
+| Category | Performance (memsage perf) |
 | Application | transformers at `5206626c` (5.8.0.dev0, the fix's first parent); torch 2.9.1+cu128, accelerate 1.13.0, tokenizers 0.22.2 |
 | Upstream report | [huggingface/transformers#32101](https://github.com/huggingface/transformers/issues/32101) (transformers 4.41.0); fixed by [huggingface/transformers#45852](https://github.com/huggingface/transformers/pull/45852), merged 2026-05-12 as [`909ece88`](https://github.com/huggingface/transformers/commit/909ece888ed4b55402dc8acbb9c13ddf8ff977b5), first released in v5.9.0 |
 | Fix / control | The same tree with `909ece88`'s diff applied (one change) |
@@ -75,7 +75,7 @@ batch at batch 32, the same mechanism at 8x the batch.
 
 ### Verdict
 
-**Reported.** `memsage perf` gives a `dataloader` step-time verdict on every bug launch: each step
+**Reported.** `memsage perf` gives a `dataloader` performance verdict on every bug launch: each step
 waits 82-83% of its time for the DataLoader, which has no workers. These are memsage perf (step time)
 findings, not memory findings. Its advice, worker processes, is not the upstream fix, which is in the
 collator.

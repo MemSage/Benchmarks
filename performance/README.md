@@ -1,4 +1,4 @@
-# Training step time
+# Performance
 
 Training steps slower than they should be because of avoidable host work, synchronizations or copies, reported by `memsage perf`.
 

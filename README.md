@@ -21,7 +21,7 @@ established independently of MemSage. The exceptions are listed under
 | [Inference servers](inference-serving/README.md) | 9 |
 | [RL training and rollout stacks](rl-training/README.md) | 3 |
 | [Configuration: a requested setting silently not applied](configuration/README.md) | 10 |
-| [Training step time](step-time/README.md) | 6 |
+| [Performance](performance/README.md) | 6 |
 | [Correctness: wrong results or corrupted state](correctness/README.md) | 2 |
 | **Total** | **78** |
 
@@ -61,7 +61,7 @@ Some examples of what users see:
 | Inference | In vLLM, a stored `ImportError` keeps the `LLM` alive after `del llm`. MemSage reported 5,907.7 MiB of CUDA tensors held only through the traceback of exceptions cached by `warning_once`'s `lru_cache`. This case has no control and no run without MemSage. |
 | RL | An SGLang rollout engine shares a GPU with its trainer. `preflight` warned that the engine held 24.9 GiB at every training step although it can release that memory; on the fixed control, the same check passes. |
 | Configuration | A LoRA adapter loaded with `is_trainable=True` stays frozen. `preflight` reported that exactly that adapter's `lora_A` / `lora_B` weights are missing from the optimizer. |
-| Step time | `memsage perf` named the `torch.cuda.empty_cache()` that the Hugging Face Trainer calls on every step (`trainer.py:3241`) in 3 of 3 bug runs, and in none of the control runs. |
+| Performance | `memsage perf` named the `torch.cuda.empty_cache()` that the Hugging Face Trainer calls on every step (`trainer.py:3241`) in 3 of 3 bug runs, and in none of the control runs. |
 
 ## How the results were obtained
 

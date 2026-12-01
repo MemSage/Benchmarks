@@ -1,12 +1,12 @@
 # transformers: a slow tokenizer rebuilds its added-token map for every token it converts
 
-[← step-time](README.md) · [All results](../README.md)
+[← performance](README.md) · [All results](../README.md)
 
 ## Part 1: Problem analysis
 
 | | |
 |---|---|
-| Category | Training step time (memsage perf) |
+| Category | Performance (memsage perf) |
 | Application | transformers at `ad032352` (5.10.0.dev0, the fix's first parent); torch 2.9.1+cu128, accelerate 1.13.0, tokenizers 0.22.2 |
 | Upstream report | [huggingface/transformers#46315](https://github.com/huggingface/transformers/issues/46315) (transformers 5.9.0, closed by the fix); introduced by [PR #40936](https://github.com/huggingface/transformers/pull/40936); fixed by [huggingface/transformers#46323](https://github.com/huggingface/transformers/pull/46323) (merged 2026-06-03 as `d3f05911`, first released in v5.11.0) |
 | Fix / control | The same tree with `d3f05911`'s diff applied (one file, +7 -2) |
@@ -72,7 +72,7 @@ CPU probe of the collator (16 x 128 tokens) gave 76 / 191 / 412 ms for the bug a
 
 ### Verdict
 
-**Reported.** On the one bug launch, `memsage perf` gives a `dataloader` step-time verdict: each step
+**Reported.** On the one bug launch, `memsage perf` gives a `dataloader` performance verdict: each step
 waits 87% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
 the whole time it waits. These are memsage perf (step time) findings, not memory findings. Its advice,
 worker processes, is not the upstream fix, which is in the tokenizer's lookup.
