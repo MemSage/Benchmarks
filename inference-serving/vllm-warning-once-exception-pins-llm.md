@@ -98,13 +98,12 @@ was run.
 ### How it was run
 
 `memsage preflight --torch` around the case's workload (one `LLM`, `del`,
-`gc.collect()`, 20 s idle), buggy program only: 2026-11-29, MemSage build
-`3869a5e0`, one launch. The workload printed the `LLM` alive after `del`, with
+`gc.collect()`, 20 s idle), buggy program only: 2026-11-29,
+one launch. The workload printed the `LLM` alive after `del`, with
 6,288,339,968 bytes of CUDA memory still allocated.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` |
 | Python | 3.12 |
 | PyTorch | 2.13.0+cu130 |
 | vLLM | 0.27.1, with the import shim |
@@ -117,7 +116,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --torch` on build `3869a5e0`, 2026-11-29; the
+`memsage preflight --torch`, 2026-11-29; the
 `memsage report` rendering of the output. Cut: the holder analyses of the three
 helper processes (pids 564723, 564725, 564854: compiled regexes, CPU-feature
 probes).

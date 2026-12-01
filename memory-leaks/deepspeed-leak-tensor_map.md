@@ -82,7 +82,7 @@ One run of the bug per mode, 2026-11-25, on the case's workload with 600 optimiz
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | `d4180002` | a MemSage development build of 2026-11-25 |
+| MemSage build | a MemSage development build | a MemSage development build of 2026-11-25 |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
 | Libraries | DeepSpeed 0.18.2 (buggy `linear.py`), PEFT 0.21.0, transformers 5.17.0, accelerate 1.11.0 | same |
@@ -91,7 +91,7 @@ One run of the bug per mode, 2026-11-25, on the case's workload with 600 optimiz
 
 ### memsage run report
 
-`memsage run --torch --no-live` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage
+`memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
 report`. The program ran out of CUDA memory after step 311, so the report opens with `TARGET FAILED`.
 
 ```text

@@ -87,12 +87,11 @@ training step.
 Both modes ran the case's `packed_ipc.py` (producer and consumer processes, a
 256 MiB staging buffer per transfer), bug arm only.
 
-- `memsage run --torch`: 2026-11-28, MemSage build `0c1c08c7`, 5 transfers (about 15 s).
-- `memsage preflight --torch --seconds 600`: 2026-11-29, MemSage build `3869a5e0`, 40 transfers (about 190 s); the program exited 0.
+- `memsage run --torch`: 2026-11-28, 5 transfers (about 15 s).
+- `memsage preflight --torch --seconds 600`: 2026-11-29, 40 transfers (about 190 s); the program exited 0.
 
 | | |
 |---|---|
-| MemSage build | `0c1c08c7` (run), `3869a5e0` (preflight) |
 | Python | 3.12 |
 | PyTorch | 2.13.0+cu130 |
 | vLLM | 0.27.1 |
@@ -100,7 +99,7 @@ Both modes ran the case's `packed_ipc.py` (producer and consumer processes, a
 
 ### memsage run report
 
-`memsage run --torch` on build `0c1c08c7`, 2026-11-28, 5 transfers; the report
+`memsage run --torch`, 2026-11-28, 5 transfers; the report
 printed at exit, in full.
 
 ```text
@@ -158,7 +157,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch --seconds 600` on build `3869a5e0`, 2026-11-29:
+`memsage preflight --torch --seconds 600`, 2026-11-29:
 the launch's output from the first process report on. Cut: the workload's
 per-transfer lines and the interim per-process summaries before them.
 

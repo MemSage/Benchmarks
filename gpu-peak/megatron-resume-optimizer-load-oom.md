@@ -85,12 +85,12 @@ allocated twice.
 
 `memsage run --torch` on the bug's resume process, one launch, 2026-11-25, in the case's own
 environment, then `memsage report` on the capture. The save run is a separate process and is not
-observed. `memsage preflight` was not run. An earlier verification on 2026-11-10 (build `95c86a8d`,
-three launches) gave the same peak, with the same allocation split into two 4,137.6 MiB sites.
+observed. `memsage preflight` was not run. An earlier verification on 2026-11-10
+(three launches) gave the same peak, with the same allocation split into two 4,137.6 MiB sites.
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (MemScope analysis and deep provider) |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Megatron-LM `204867ba`, TransformerEngine 2.20.2 (built against CUDA 13.0), Triton 3.8.0 |
@@ -98,7 +98,7 @@ three launches) gave the same peak, with the same allocation split into two 4,13
 
 ### memsage run report
 
-`memsage run --torch` on build `30fe9325`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
 memsage · torch · overhead not measured   collector 16.9 ms CPU/s, peak RSS 79.1 MiB

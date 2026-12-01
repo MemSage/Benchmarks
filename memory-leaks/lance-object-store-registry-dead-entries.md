@@ -76,7 +76,7 @@ with distinct 4,096-byte storage-option tokens, paced 2 ms apart.
 
 | | `run --no-live` | `preflight --native-holders` |
 |---|---|---|
-| MemSage build | `743b5167` (2026-11-26) | `b90b17cc` (2026-11-27) |
+| MemSage build | 2026-11-26 | 2026-11-27 |
 | Python | CPython 3.13.18 | CPython 3.13.18 |
 | Libraries | Lance at `03ba7e743`, built from source with line tables; pyarrow 26.0.1 | same |
 | Hardware | x86_64 Linux, CPU workload | same |
@@ -86,7 +86,7 @@ on its output path), after the opens had finished, so the report opens with `TAR
 
 ### memsage run report
 
-`memsage run --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-26, rendered afterwards with `memsage report`.
 
 ```text
 memsage · run · overhead not measured   collector 9.5 ms CPU/s, peak RSS 44.2 MiB
@@ -199,7 +199,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --native-holders` on build `b90b17cc`, 2026-11-27, rendered afterwards with
+`memsage preflight --native-holders`, 2026-11-27, rendered afterwards with
 `memsage report`.
 
 ```text

@@ -83,7 +83,7 @@ day on an earlier build.
 
 | | |
 |---|---|
-| MemSage build | development builds: `5efbc4f3` (`preflight`); `d87fda2e` (`run`) |
+| MemSage build | development builds |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.11.0+cu130 |
 | NCCL | 2.32.3 at `3e46c089` |
@@ -91,7 +91,7 @@ day on an earlier build.
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `d87fda2e`, 2026-11-22. Rank 0's full rendered report.
+`memsage run --torch` on the bug, 2026-11-22. Rank 0's full rendered report.
 
 ```text
 memsage · torch · rank 0 · <host> · overhead not measured   collector 27.6 ms CPU/s, peak RSS 78.4 MiB
@@ -160,7 +160,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch --steps 8` on the bug, MemSage `5efbc4f3`, 2026-11-22. The output for rank 0;
+`memsage preflight --torch --steps 8` on the bug, 2026-11-22. The output for rank 0;
 `torchrun`'s banner, rank 1's snapshot and rank 1's checks (the same warning for rank 1) are cut
 (`[...]`).
 

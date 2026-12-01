@@ -82,7 +82,7 @@ launch on 2026-11-22; `memsage run --torch` on the bug, one launch the same day 
 
 | | |
 |---|---|
-| MemSage build | development builds: `5efbc4f3` (`preflight`); `d87fda2e` (`run`) |
+| MemSage build | development builds |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.11.0+cu130 |
 | NCCL | 2.32.3 at `3e46c089` |
@@ -90,7 +90,7 @@ launch on 2026-11-22; `memsage run --torch` on the bug, one launch the same day 
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `d87fda2e`, 2026-11-22. Rank 0's full rendered report
+`memsage run --torch` on the bug, 2026-11-22. Rank 0's full rendered report
 (rank 1's is the same).
 
 ```text
@@ -169,7 +169,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch --steps 5` on the bug, MemSage `5efbc4f3`, 2026-11-22. The full output for
+`memsage preflight --torch --steps 5` on the bug, 2026-11-22. The full output for
 rank 0; rank 1's interim sites, snapshot and checks are the same and are cut (`[...]`).
 
 ```text

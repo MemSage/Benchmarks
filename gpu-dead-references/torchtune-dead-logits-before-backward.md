@@ -88,7 +88,7 @@ each, 2026-11-22, through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (a MemSage development build) |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; transformers 5.22.2; torchtune `f0a15c55` (loop lines only) |
@@ -96,7 +96,7 @@ each, 2026-11-22, through the case's runtime.
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered report.
+`memsage run --torch` on the bug, 2026-11-22. The full rendered report.
 
 ```text
 memsage · torch · overhead not measured   collector 8.9 ms CPU/s, peak RSS 54.0 MiB
@@ -174,7 +174,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered output.
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output.
 
 ```text
 preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)

@@ -68,7 +68,7 @@ into a new subinterpreter each round.
 
 | | `run --no-live` | `preflight` |
 |---|---|---|
-| MemSage build | `743b5167` (2026-11-26) | `b90b17cc` (2026-11-27) |
+| MemSage build | 2026-11-26 | 2026-11-27 |
 | Rounds | 1,500 | 300 |
 | Python | CPython 3.14.10 | CPython 3.14.10 |
 | Libraries | polars 1.43.2 from the fork | same |
@@ -76,7 +76,7 @@ into a new subinterpreter each round.
 
 ### memsage run report
 
-`memsage run --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-26, rendered afterwards with `memsage report`.
 
 ```text
 memsage · run · overhead not measured   collector 7.5 ms CPU/s, peak RSS 45.7 MiB
@@ -166,7 +166,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `b90b17cc`, 2026-11-27, rendered afterwards with `memsage report`.
+`memsage preflight`, 2026-11-27, rendered afterwards with `memsage report`.
 
 ```text
 preflight: POTENTIAL LEAK

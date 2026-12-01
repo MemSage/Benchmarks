@@ -90,14 +90,14 @@ call". These are memsage perf (step time) findings, not memory findings.
 
 `memsage perf -q` on the Trainer job, 3 bug launches, 2026-11-23; the job ends by itself after 240
 steps, before perf's default stop. CUDA memory calls 30.3%, 30.5% and 30.7% of step time, the
-`allocator` verdict naming the site in each. On the earlier build `495fd287` (2026-11-22) the verdict
+`allocator` verdict naming the site in each. On an earlier build (2026-11-22) the verdict
 said "the program calls torch.cuda.empty_cache() every step" without the site, because every
-`Trainer.train()` also calls it once before step 1 (accelerate's `release_memory`); build `3f0e6884`
-names the per-step site.
+`Trainer.train()` also calls it once before step 1 (accelerate's `release_memory`); the
+later build names the per-step site.
 
 | | |
 |---|---|
-| MemSage | MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
+| MemSage | with MemScope analysis and the deep provider |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | transformers 4.41.2; accelerate 0.30.1 |
@@ -113,7 +113,7 @@ Not run for this case.
 
 ### memsage perf report
 
-MemSage build `3f0e6884`, 2026-11-23, `memsage perf -q` on the bug arm, launch #0. The full rendered
+2026-11-23, `memsage perf -q` on the bug arm, launch #0. The full rendered
 report:
 
 ```text

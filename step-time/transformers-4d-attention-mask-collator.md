@@ -82,15 +82,15 @@ collator.
 
 ### How it was run
 
-`memsage perf -q` on the workload, 3 bug launches, 2026-11-22, on MemSage build `3f0e6884`; `memsage
+`memsage perf -q` on the workload, 3 bug launches, 2026-11-22; `memsage
 perf` stops the program at its default limit of 100 eligible steps spanning at least 60 s. DataLoader
 wait 82.0%, 82.5% and 82.4% of step time, a `dataloader` verdict in each, median no queued GPU work
-82-83%. The earlier run of the same day on build `495fd287` (DataLoader wait 82.0-82.9%, `dataloader`
+82-83%. The earlier run of the same day on an earlier build (DataLoader wait 82.0-82.9%, `dataloader`
 verdict 3/3) gave the same verdict; its reports were not kept.
 
 | | |
 |---|---|
-| MemSage | MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
+| MemSage | with MemScope analysis and the deep provider |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | transformers `5206626c`; accelerate 1.13.0; tokenizers 0.22.2 |
@@ -106,7 +106,7 @@ Not run for this case.
 
 ### memsage perf report
 
-MemSage build `3f0e6884`, 2026-11-22, `memsage perf -q` on the bug arm, launch #0. The full rendered
+2026-11-22, `memsage perf -q` on the bug arm, launch #0. The full rendered
 report:
 
 ```text

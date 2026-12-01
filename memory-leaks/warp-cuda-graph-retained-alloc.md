@@ -75,7 +75,7 @@ mode, with one PyTorch step per cycle (`--torch-steps`).
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | `743b5167` (2026-11-26) | `fed3500b` (2026-11-27) |
+| MemSage build | 2026-11-26 | 2026-11-27 |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
 | Libraries | Warp at `604a8961`, built from source; CUDA toolkit 12.8 | same |
@@ -83,7 +83,7 @@ mode, with one PyTorch step per cycle (`--torch-steps`).
 
 ### memsage run report
 
-`memsage run --torch --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage
+`memsage run --torch --no-live`, 2026-11-26, rendered afterwards with `memsage
 report`.
 
 ```text
@@ -170,7 +170,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on build `fed3500b`, 2026-11-27, rendered afterwards with `memsage
+`memsage preflight --torch`, 2026-11-27, rendered afterwards with `memsage
 report`.
 
 ```text

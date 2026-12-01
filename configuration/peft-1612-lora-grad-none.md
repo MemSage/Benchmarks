@@ -64,10 +64,10 @@ Without MemSage, 5 steps, the same on 2026-11-14 and 2026-11-24:
 
 ### Verdict
 
-**Reported.** Under `memsage preflight --torch` on MemSage build `f6c62773`, the update-eligibility
+**Reported.** Under `memsage preflight --torch`, the update-eligibility
 check (E9, "Trainable parameters that never got a gradient") warns in 3 of 3 bug launches and names
 exactly the 12 bypassed adapters on `in_proj`, `x_proj` and `out_proj`, while the 2 embedding
-adapters count as eligible. On the earlier MemSage build `e04d703d3` no check reported the bug.
+adapters count as eligible. On an earlier MemSage build no check reported the bug.
 
 ### How it was run
 
@@ -78,7 +78,7 @@ the workload binds the PEFT model and AdamW; then `memsage report --json`. One l
 
 | | |
 |---|---|
-| MemSage | MemSage build `f6c62773` (2026-11-24); earlier MemSage build `e04d703d3` (2026-11-14); one-launch rerun on MemSage build `8b9fd7b1` (2026-11-23) |
+| MemSage | 2026-11-24; 2026-11-14; one-launch rerun on 2026-11-23 |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cu130 |
 | Libraries | PEFT 0.10.0, mamba_ssm 2.3.2.post1, causal_conv1d 1.7.0, transformers 4.57.1 |
@@ -90,7 +90,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `f6c62773`, 2026-11-24, `memsage preflight --torch --no-auto-bind --steps 5`, bug arm,
+2026-11-24, `memsage preflight --torch --no-auto-bind --steps 5`, bug arm,
 seed 7. This is the final report the launch printed (its standard error from the report header on;
 PyTorch's own warnings before it are left out). Seeds 11 and 23 printed the same checks, the same
 12 names and the same counts, differing only in timings and process ids.

@@ -86,7 +86,7 @@ each, 2026-11-22, through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (a MemSage development build) |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; transformers 5.22.2; Accelerate 1.15.0; the example from transformers v5.19.0 |
@@ -94,7 +94,7 @@ each, 2026-11-22, through the case's runtime.
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered report; a
+`memsage run --torch` on the bug, 2026-11-22. The full rendered report; a
 transformers warning printed before it is left out.
 
 ```text
@@ -176,7 +176,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered output; the
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output; the
 workload's own warnings are cut (`[...]`).
 
 ```text

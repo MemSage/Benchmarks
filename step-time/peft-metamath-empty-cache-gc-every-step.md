@@ -90,7 +90,7 @@ segment releases per iteration.
 
 | | |
 |---|---|
-| MemSage | MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | a deep wheel with MemScope analysis |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | PEFT v0.18.0, transformers 4.57.1, datasets 4.4.1, accelerate 1.11.0, bitsandbytes 0.48.2 |
@@ -106,7 +106,7 @@ Not run for this case.
 
 ### memsage perf report
 
-MemSage build `3595f207`, 2026-11-29, `memsage perf -q --steps 1000` on the bug arm. Excerpt as
+2026-11-29, `memsage perf -q --steps 1000` on the bug arm. Excerpt as
 recorded: the run's own copy of the report was not kept; this is the report text kept with the case's
 review, which ends after the pace lines (the case records the cut lines as an NVML line and "Python
 outside training (sampled): nothing at 1% of step time or more").

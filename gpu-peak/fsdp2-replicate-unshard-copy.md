@@ -76,13 +76,13 @@ names where the memory is, not that the copy is redundant.
 ### How it was run
 
 `memsage run --torch` on the bug, one launch, 2026-11-25, then `memsage report` on the capture.
-`memsage preflight` was not run. An earlier verification on 2026-11-10 (build `95c86a8d`, three
+`memsage preflight` was not run. An earlier verification on 2026-11-10 (three
 launches) gave the same peak and phase, but charged the copies to the user's forward line (`run:71`)
 rather than to FSDP.
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (MemScope analysis) |
+| MemSage build | MemScope analysis |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
@@ -90,7 +90,7 @@ rather than to FSDP.
 
 ### memsage run report
 
-`memsage run --torch` on build `30fe9325`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
 memsage · torch · overhead not measured   collector 22.2 ms CPU/s, peak RSS 78.9 MiB

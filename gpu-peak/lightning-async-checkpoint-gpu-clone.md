@@ -82,15 +82,15 @@ counts the snapshots as optimizer state and parameters. It runs on a development
 ### How it was run
 
 `memsage preflight --torch --gpu-capture` of the bug arm, once, 2026-11-29 (UTC), with the default
-five-step window (the target is stopped at the window's end). Run on a MemSage development build
-(`fa631ba8`), before the change it carries merged on 2026-11-29. `memsage run` was not run. The
+five-step window (the target is stopped at the window's end). Run on a MemSage development build,
+before the change it carries merged on 2026-11-29. `memsage run` was not run. The
 recorded run is the third launch of the bug arm; the first two gave no GPU analysis (a
 temporary-directory path too long for a socket, then a missing MemSage dependency) and are not
 results.
 
 | | |
 |---|---|
-| MemSage build | `fa631ba8` (development build) |
+| MemSage build | development build |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | PyTorch Lightning `62e49e02` |
@@ -102,7 +102,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --torch --gpu-capture` on development build `fa631ba8`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`). `memsage report --json` on the capture lists no peak-copy group (`"groups": []`).
+`memsage preflight --torch --gpu-capture`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`). `memsage report --json` on the capture lists no peak-copy group (`"groups": []`).
 
 ```text
 preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)

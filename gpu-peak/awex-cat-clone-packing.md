@@ -83,13 +83,13 @@ size is the packed group. MemSage gives it as evidence to review, not as a findi
 ### How it was run
 
 `memsage preflight --torch --gpu-capture` of the bug arm, once, 2026-11-29 (UTC), on a MemSage
-development build (`fa631ba8`), before the change that adds the `duplicate` peak-copy kind merged that
+development build, before the change that adds the `duplicate` peak-copy kind merged that
 day. `memsage run` was not run. An earlier launch the same day captured nothing because the runtime
 lacked a MemSage dependency; it is not a result.
 
 | | |
 |---|---|
-| MemSage build | `fa631ba8` (development build) |
+| MemSage build | development build |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | Awex `bae15925`, Triton 3.5.1 |
@@ -101,7 +101,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --torch --gpu-capture` on development build `fa631ba8`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`).
+`memsage preflight --torch --gpu-capture`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`).
 
 ```text
 [...]

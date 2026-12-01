@@ -82,13 +82,13 @@ full GPU tensors. It raises no finding (`NO SUSTAINED GROWTH`) and gives no warn
 ### How it was run
 
 `memsage run --torch` on the bug, one launch, 2026-11-25, then `memsage report` on the capture.
-`memsage preflight` was not run. An earlier verification on 2026-11-10 (build `95c86a8d`, three
+`memsage preflight` was not run. An earlier verification on 2026-11-10 (three
 launches) gave the same peak in backward, with the same gather split into two sites, 1,963.5 and
 805.5 MiB.
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (MemScope analysis) |
+| MemSage build | MemScope analysis |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | transformers 5.22.2, peft 0.21.2, DeepSpeed 0.19.9, Triton 3.8.0 |
@@ -96,7 +96,7 @@ launches) gave the same peak in backward, with the same gather split into two si
 
 ### memsage run report
 
-`memsage run --torch` on build `30fe9325`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
 memsage · torch · overhead not measured   collector 15.5 ms CPU/s, peak RSS 79.1 MiB

@@ -66,10 +66,10 @@ The inactive `lora_B.spare` is unchanged in the bug arm.
 
 ### Verdict
 
-**Reported.** Under `memsage preflight --torch` on MemSage build `e04d703d3`, the learning-signal
+**Reported.** Under `memsage preflight --torch`, the learning-signal
 check (`learning_signal`, "Parameters the optimizer never changed") warns in 3 of 3 bug launches
 that `LoraFAOptimizer` changed none of its parameters at 5 steps where they had a non-zero gradient
-and learning rate, naming the active adapter's `lora_B`. On the earlier MemSage build `5013a7c67` no
+and learning rate, naming the active adapter's `lora_B`. On an earlier MemSage build no
 check reported the bug.
 
 ### How it was run
@@ -80,7 +80,7 @@ train and be in the bound optimizer `main`), then `memsage report --json`. One l
 
 | | |
 |---|---|
-| MemSage | MemSage build `e04d703d3` (2026-11-13); earlier MemSage build `5013a7c67` (2026-11-11/12) |
+| MemSage | 2026-11-13; 2026-11-11/12 |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | PEFT `f03916004` (0.21.3.dev0), transformers 5.17.0, accelerate 1.15.0 |
@@ -92,7 +92,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `e04d703d3`, 2026-11-13, `memsage preflight --torch --steps 5`, bug arm (two adapters
+2026-11-13, `memsage preflight --torch --steps 5`, bug arm (two adapters
 on the module, `default` active), seed 7. This is the final report the launch printed (its standard
 error from the report header on). Seeds 11 and 23 printed the same checks and the same finding,
 differing only in timings.

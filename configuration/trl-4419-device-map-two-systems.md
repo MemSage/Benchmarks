@@ -82,7 +82,6 @@ reserved bytes) at bind and at every step boundary.
 
 | | |
 |---|---|
-| MemSage | MemSage build `a5e580af6` |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 |
 | Libraries | transformers 5.8.0, accelerate 1.13.0, safetensors 0.8.0 |
@@ -94,7 +93,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `a5e580af6`, 2026-11-13, `memsage preflight --torch --steps 6` around a two-rank
+2026-11-13, `memsage preflight --torch --steps 6` around a two-rank
 `torch.distributed.run`, bug run 1 of 3. This is the final report the launch printed (its standard
 error from the first report header on). The GPU training capture was not built into this runtime,
 so each of the three processes (the launcher and two ranks) printed the same `UNAVAILABLE` snapshot;

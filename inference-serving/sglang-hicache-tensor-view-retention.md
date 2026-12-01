@@ -99,12 +99,11 @@ Both modes wrapped the server launch of the case's bug arm (its own load,
 2,048 requests); buggy program only. The case's driver stops the server at the
 end: the `run` report reads `KILLED`, and the preflight launch recorded no end.
 
-- `memsage run`: 2026-11-24, MemSage build `d4180002` (not run on main); the scheduler grew +7.25 GiB.
-- `memsage preflight` (no `--torch`): 2026-11-29, MemSage build `3869a5e0`.
+- `memsage run`: 2026-11-24 (not run on main); the scheduler grew +7.25 GiB.
+- `memsage preflight` (no `--torch`): 2026-11-29.
 
 | | |
 |---|---|
-| MemSage build | `d4180002` (run), `3869a5e0` (preflight) |
 | Python | 3.12 |
 | PyTorch | 2.9.1+cu128 |
 | SGLang | 0.5.9 |
@@ -113,7 +112,7 @@ end: the `run` report reads `KILLED`, and the preflight launch recorded no end.
 
 ### memsage run report
 
-`memsage run` on build `d4180002`, 2026-11-24; the `memsage report` rendering of
+`memsage run`, 2026-11-24; the `memsage report` rendering of
 the capture, in full. The scheduler is pid 657335.
 
 ```text
@@ -266,7 +265,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `3869a5e0`, 2026-11-29; the `memsage report`
+`memsage preflight`, 2026-11-29; the `memsage report`
 rendering of the output. Kept: the headline, the process table and the
 scheduler's native-growth section. Cut: the holder analyses of the other
 processes (Python start-up objects such as file-lock registries).

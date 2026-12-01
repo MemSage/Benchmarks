@@ -70,7 +70,7 @@ requests).
 
 | | `run` | `preflight` |
 |---|---|---|
-| MemSage build | `d4180002` (2026-11-25) | `09b2623d` (2026-11-27) |
+| MemSage build | 2026-11-25 | 2026-11-27 |
 | Python | CPython 3.14.4 | CPython 3.14.4 |
 | Libraries | Pyronova at `caffab79`, built with Rust 1.93.1 | same |
 | Hardware | x86_64 Linux, CPU service | same |
@@ -81,7 +81,7 @@ service reached 2,037 MiB and took 80 s to exit while the capture was written.
 
 ### memsage run report
 
-`memsage run` on build `d4180002`, 2026-11-25: the output MemSage printed when the service exited,
+`memsage run`, 2026-11-25: the output MemSage printed when the service exited,
 taken from the service log, without the service's own log lines.
 
 ```text
@@ -163,7 +163,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `09b2623d`, 2026-11-27: the output MemSage printed when the service
+`memsage preflight`, 2026-11-27: the output MemSage printed when the service
 exited, taken from the service log, without the service's own log lines. No separate `memsage report`
 rendering was kept.
 

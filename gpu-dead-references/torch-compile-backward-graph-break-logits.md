@@ -94,7 +94,7 @@ through the case's controller; it stopped at step 5 of 8, so the workload's own 
 
 | | `preflight`, 2026-11-23 | `run`, 2026-11-22 |
 |---|---|---|
-| MemSage build | `f6c62773` (a MemSage development build) | `504d6cfb` (a MemSage development build) |
+| MemSage build | a MemSage development build | a MemSage development build |
 | Python | CPython 3.12.8 | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 | Triton 3.8.0 |
@@ -102,7 +102,7 @@ through the case's controller; it stopped at step 5 of 8, so the workload's own 
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered report; Dynamo's
+`memsage run --torch` on the bug, 2026-11-22. The full rendered report; Dynamo's
 warnings printed before it are left out.
 
 ```text
@@ -186,7 +186,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `f6c62773`, 2026-11-23. The full rendered output;
+`memsage preflight --torch` on the bug, 2026-11-23. The full rendered output;
 Dynamo's warnings are cut (`[...]`).
 
 ```text

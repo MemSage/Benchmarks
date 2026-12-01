@@ -76,7 +76,6 @@ one-token requests over 528 s, each with a new priority.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` |
 | PyTorch | 2.11.0+cu130 |
 | SGLang | 0.5.15.post1, priority scheduling and metrics enabled |
 | Model | Qwen2.5-0.5B |
@@ -88,7 +87,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --seconds 600` on build `3869a5e0`, 2026-11-29: everything
+`memsage preflight --seconds 600`, 2026-11-29: everything
 MemSage printed after the server's own log lines.
 
 ```text

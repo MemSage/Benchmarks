@@ -79,14 +79,14 @@ One run of the bug per mode, plain (host-memory) modes.
 
 | | `run --no-live` | `preflight` |
 |---|---|---|
-| MemSage build | `743b5167` (2026-11-26) | captured with `b90b17cc` (2026-11-27); the report was rendered with a development build of the same day that adds the cycle path |
+| MemSage build | 2026-11-26 | captured 2026-11-27; the report was rendered with a development build of the same day that adds the cycle path |
 | Python | CPython 3.14.4 | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu | 2.9.1+cpu |
 | Hardware | CPU only | CPU only |
 
 ### memsage run report
 
-`memsage run --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-26, rendered afterwards with `memsage report`.
 
 ```text
 memsage · run · overhead not measured   collector 19.6 ms CPU/s, peak RSS 46.8 MiB
@@ -195,7 +195,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` captured on build `b90b17cc`, 2026-11-27; the text below was rendered from that
+`memsage preflight` captured, 2026-11-27; the text below was rendered from that
 capture with `memsage report` on a development build of the same day that adds the cycle path.
 
 ```text

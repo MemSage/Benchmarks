@@ -81,13 +81,13 @@ a development build.
 ### How it was run
 
 `memsage preflight --torch --gpu-capture` of the bug decode, one launch, 2026-11-29 (UTC), then
-`memsage report --json` on the capture. Run on a MemSage development build (`fa631ba8`), before the
+`memsage report --json` on the capture. Run on a MemSage development build, before the
 change that adds the `duplicate` peak-copy kind merged on 2026-11-29; before that change `aten::clone`
 was not a peak-copy kind at all. `memsage run` was not run.
 
 | | |
 |---|---|
-| MemSage build | `fa631ba8` (development build, MemScope analysis) |
+| MemSage build | development build, MemScope analysis |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | diffusers `08d69774`, Triton 3.5.1 |
@@ -99,7 +99,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --torch --gpu-capture` on development build `fa631ba8`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`).
+`memsage preflight --torch --gpu-capture`, launched 2026-11-29 (UTC). The text is the preflight command's own output (paths shortened; lines printed by the workload itself cut as `[...]`).
 
 ```text
 preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)

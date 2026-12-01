@@ -90,7 +90,7 @@ that are not the retention.
 
 | | `preflight` | `run` |
 |---|---|---|
-| MemSage build | a 2026-11-25 development build that adds holder naming | `c9234680` (a MemSage development build) |
+| MemSage build | a 2026-11-25 development build that adds holder naming | a MemSage development build |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
 | Libraries | transformers 4.56.1; peft 0.17.1; verl `bb3d9b43` | the same |
@@ -98,7 +98,7 @@ that are not the retention.
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `c9234680`, 2026-11-25. The full rendered report; verl's own
+`memsage run --torch` on the bug, 2026-11-25. The full rendered report; verl's own
 log lines printed before it are left out, and the long file paths in the suspects are shortened.
 
 ```text

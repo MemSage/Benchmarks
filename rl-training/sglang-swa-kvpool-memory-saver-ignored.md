@@ -88,17 +88,16 @@ every training step although it can release its memory. The SGLang server run al
 
 - `memsage preflight --torch --seconds 900` on the trainer, which starts the bug arm's SGLang server as
   its own child and twice runs generate, release everything, two AdamW steps, and resume; one launch,
-  2026-11-29, MemSage build `3595f207` (built for torch 2.9.1, with `pynvml`). B17 reads each
+  2026-11-29 (built for torch 2.9.1, with `pynvml`). B17 reads each
   generation engine's GPU bytes on the device through NVML at every optimizer step. The server's memory
   went from 26,104 MiB generating to 25,502 MiB during training in round 1, and from 26,150 to
   25,504 MiB in round 2.
 - `memsage run --torch --no-live -m sglang.launch_server …` on the server alone (generate, release,
-  12 GiB trainer probe, resume), 2026-11-20, MemSage build `d5dbd788` (deep build against
+  12 GiB trainer probe, resume), 2026-11-20 (deep build against
   CUDA 13.0).
 
 | | |
 |---|---|
-| MemSage | MemSage build `3595f207` (`preflight`); build `d5dbd788` (`run`) |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | SGLang 0.5.10, torch_memory_saver 0.0.9, transformers 5.3.0, flashinfer 0.6.7.post2, triton 3.5.1 |
@@ -106,7 +105,7 @@ every training step although it can release its memory. The SGLang server run al
 
 ### memsage run report
 
-MemSage build `d5dbd788`, 2026-11-20, `memsage run --torch --no-live` on the bug arm's SGLang server
+2026-11-20, `memsage run --torch --no-live` on the bug arm's SGLang server
 alone. The full rendered report:
 
 ```text
@@ -150,7 +149,7 @@ Key lines:
 
 ### memsage preflight report
 
-MemSage build `3595f207`, 2026-11-29, `memsage preflight --torch --seconds 900` on the colocated job's
+2026-11-29, `memsage preflight --torch --seconds 900` on the colocated job's
 trainer (bug arm). The full rendered report:
 
 ```text

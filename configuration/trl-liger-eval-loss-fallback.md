@@ -80,7 +80,7 @@ TRL 0.28.0 on 2026-11-12, plus extra launches the same day.
 
 | | |
 |---|---|
-| MemSage | MemSage build `5013a7c67`, built with its Torch runtime for torch 2.11.0 |
+| MemSage | built with its Torch runtime for torch 2.11.0 |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 |
 | Libraries | TRL 0.28.0 (bug) and 0.29.0 (fixed), Liger Kernel 0.7.0, transformers 5.8.0, accelerate 1.13.0 |
@@ -92,7 +92,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `5013a7c67` (built with its Torch runtime, GPU capture working), 2026-11-12,
+MemSage (built with its Torch runtime, GPU capture working), 2026-11-12,
 `memsage preflight --torch --steps 5` with the `TrainerCallback`, TRL 0.28.0, registered launch 1 of
 3. This is the final report the launch printed (its standard error from the report header on; this
 build still named the mode "training preflight" in the header). Launches 2 and 3 printed the same B13

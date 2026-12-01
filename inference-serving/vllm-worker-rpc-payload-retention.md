@@ -80,13 +80,12 @@ moment it matters. It is a check warning, not a leak verdict.
 ### How it was run
 
 `memsage preflight --torch --seconds 600` around the case's 30-RPC workload,
-bug arm only: 2026-11-29, MemSage build `3869a5e0`, one launch. Under MemSage
+bug arm only: 2026-11-29, one launch. Under MemSage
 the workload measured a median of +540.6 MiB worker anonymous RSS while idle
 (maximum +561.3 MiB) and a high-water rise of +1,074.1 MiB.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` |
 | Python | 3.12 |
 | PyTorch | 2.13.0+cu130 |
 | vLLM | 0.27.1, `mp` executor, TP=1 |
@@ -99,7 +98,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --torch --seconds 600` on build `3869a5e0`, 2026-11-29:
+`memsage preflight --torch --seconds 600`, 2026-11-29:
 everything MemSage printed after the workload's lines, in full.
 
 ```text

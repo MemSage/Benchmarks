@@ -110,12 +110,11 @@ MemSage needs about 100 s of load for a growth verdict, so the MemSage runs
 used waves of 24 requests (24 concurrent, 3 s idle) instead of the case's
 6 x 96.
 
-- `memsage run`: 2026-11-27, MemSage build `0c1c08c7`, 24 waves; the server ended by SIGKILL after the CUDA OOM (the report's `KILLED`).
-- `memsage preflight --torch --seconds 420`: 2026-11-29, MemSage build `3869a5e0`, until the 420 s limit; all 24 requests failed in every wave from wave 10 on (the server's CUDA OOM).
+- `memsage run`: 2026-11-27, 24 waves; the server ended by SIGKILL after the CUDA OOM (the report's `KILLED`).
+- `memsage preflight --torch --seconds 420`: 2026-11-29, until the 420 s limit; all 24 requests failed in every wave from wave 10 on (the server's CUDA OOM).
 
 | | |
 |---|---|
-| MemSage build | `0c1c08c7` (run), `3869a5e0` (preflight) |
 | Python | 3.12 |
 | PyTorch | 2.8.0+cu128 |
 | SGLang | 0.5.5.post3 |
@@ -124,7 +123,7 @@ used waves of 24 requests (24 concurrent, 3 s idle) instead of the case's
 
 ### memsage run report
 
-`memsage run` on build `0c1c08c7`, 2026-11-27 (no `--torch`); the
+`memsage run`, 2026-11-27 (no `--torch`); the
 `memsage report` rendering of the capture. Cut: 15 of the 16 listed
 big-allocation processes (each `peak 0 MiB`). The scheduler is pid 79632.
 
@@ -256,7 +255,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch --seconds 420` on build `3869a5e0`, 2026-11-29:
+`memsage preflight --torch --seconds 420`, 2026-11-29:
 the scheduler's section and the verdict lines, from the launch's output. Cut:
 the sections of the seven other processes, each `UNAVAILABLE  capture
 unavailable` (`capture_not_finalized`).

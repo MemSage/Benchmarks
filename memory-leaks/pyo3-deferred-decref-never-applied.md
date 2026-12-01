@@ -71,18 +71,18 @@ One run of the bug per mode, 2026-11-25, run by hand on the case's `leak7_test.p
 
 | | `run` | `preflight` |
 |---|---|---|
-| MemSage build | `30fe9325` | `d4180002` |
 | Python | CPython 3.14.10 | CPython 3.14.10 |
 | Libraries | `leak7` built against the PyO3 fork | same |
 | Hardware | x86_64 Linux, CPU only | same |
 | Rounds | 5,000 (33 s) | 800 |
 
-At `d4180002`, `run` was `LEAK CHECK INCONCLUSIVE` on this program: the allocations are made in
-subinterpreters it did not then cover. `30fe9325` names their growing sites from samples.
+On the build used for `preflight`, `run` was `LEAK CHECK INCONCLUSIVE` on this program: the
+allocations are made in subinterpreters it did not then cover. The build used for `run` names their
+growing sites from samples.
 
 ### memsage run report
 
-`memsage run` (live) on build `30fe9325`, 2026-11-25: the report it printed at the end of the run.
+`memsage run` (live), 2026-11-25: the report it printed at the end of the run.
 
 ```text
 memsage · run · overhead not measured   collector 10.0 ms CPU/s, peak RSS 36.0 MiB
@@ -204,7 +204,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage report`.
+`memsage preflight`, 2026-11-25, rendered afterwards with `memsage report`.
 
 ```text
 preflight: POTENTIAL LEAK

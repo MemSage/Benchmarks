@@ -89,14 +89,14 @@ Both modes on the paced bug workload (arm A1, 20 cycles), one run per mode.
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | `743b5167` (2026-11-26) | captured with `b90b17cc` (2026-11-27); the report was rendered with a development build of the same day that words the reserved-pool finding |
+| MemSage build | 2026-11-26 | captured 2026-11-27; the report was rendered with a development build of the same day that words the reserved-pool finding |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
 ### memsage run report
 
-`memsage run --torch --no-live` on build `743b5167`, 2026-11-26, rendered afterwards with `memsage
+`memsage run --torch --no-live`, 2026-11-26, rendered afterwards with `memsage
 report`.
 
 ```text
@@ -156,7 +156,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` captured on build `b90b17cc`, 2026-11-27; the text below was rendered from
+`memsage preflight --torch` captured, 2026-11-27; the text below was rendered from
 that capture with `memsage report` on a development build of the same day.
 
 ```text

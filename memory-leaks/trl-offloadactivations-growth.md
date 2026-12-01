@@ -88,7 +88,7 @@ One run of the bug (workload W1) per mode, 2026-11-25, under the case's pacing w
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | `d4180002` | a MemSage development build of 2026-11-25 |
+| MemSage build | a MemSage development build | a MemSage development build of 2026-11-25 |
 | Pacing | 2.5 s per step | 1 s per step |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
@@ -97,7 +97,7 @@ One run of the bug (workload W1) per mode, 2026-11-25, under the case's pacing w
 
 ### memsage run report
 
-`memsage run --torch --no-live` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage
+`memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
 report`.
 
 ```text

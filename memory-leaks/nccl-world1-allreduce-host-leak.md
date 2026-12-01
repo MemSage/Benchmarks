@@ -77,7 +77,6 @@ One run of the bug arm (NCCL 2.29.3) per mode, 2026-11-25, plain (host-memory) m
 
 | | `run --no-live` | `preflight` |
 |---|---|---|
-| MemSage build | `d4180002` | `d4180002` |
 | Python | CPython 3.12 (patch version not recorded) | same |
 | PyTorch | 2.11.0+cu130 | same |
 | Libraries | NCCL 2.29.3, loaded with `LD_PRELOAD` in place of torch's own | same |
@@ -85,7 +84,7 @@ One run of the bug arm (NCCL 2.29.3) per mode, 2026-11-25, plain (host-memory) m
 
 ### memsage run report
 
-`memsage run --no-live` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-25, rendered afterwards with `memsage report`.
 
 ```text
 memsage · torch · overhead not measured   collector 13.7 ms CPU/s, peak RSS 81.6 MiB
@@ -167,7 +166,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `d4180002`, 2026-11-25, rendered afterwards with `memsage report`.
+`memsage preflight`, 2026-11-25, rendered afterwards with `memsage report`.
 
 ```text
 preflight: POTENTIAL LEAK

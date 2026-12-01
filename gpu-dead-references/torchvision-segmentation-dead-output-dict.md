@@ -83,7 +83,7 @@ each, 2026-11-22, through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (a MemSage development build) |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; torchvision 0.29.1+cu130 and its v0.29.1 references |
@@ -91,7 +91,7 @@ each, 2026-11-22, through the case's runtime.
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered report; the
+`memsage run --torch` on the bug, 2026-11-22. The full rendered report; the
 reference script's own log lines printed before it are left out.
 
 ```text
@@ -173,7 +173,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered output; the
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output; the
 reference script's own warnings and log lines are cut (`[...]`).
 
 ```text

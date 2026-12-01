@@ -89,7 +89,7 @@ limit (100 eligible steps spanning at least 60 s). The workload's own median ste
 
 | | |
 |---|---|
-| MemSage | MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | a deep wheel with MemScope analysis |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | datasets `a6d8f587`; pyarrow 21.0.0; numpy 2.3.3 |
@@ -105,7 +105,7 @@ Not run for this case.
 
 ### memsage perf report
 
-MemSage build `3595f207`, 2026-11-29, `memsage perf -q` on the bug arm. The full rendered report:
+2026-11-29, `memsage perf -q` on the bug arm. The full rendered report:
 
 ```text
 Bottleneck: waiting for data (step thread CPU-busy), 37% of step time; in the pace window this process had no queued GPU work for a median 40% of the step on cuda:0.

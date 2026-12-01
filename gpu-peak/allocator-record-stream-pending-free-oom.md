@@ -78,7 +78,7 @@ step 1, outside the training step, all of it at the request's line.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325`, MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
@@ -86,7 +86,7 @@ step 1, outside the training step, all of it at the request's line.
 
 ### memsage run report
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25, MemSage build `30fe9325`. The
+`memsage run --torch` on the bug program, one launch, 2026-11-25. The
 text below is `memsage report` on that capture.
 
 ```text

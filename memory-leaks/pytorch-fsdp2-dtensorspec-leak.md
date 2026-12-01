@@ -88,7 +88,7 @@ a single rank (`RANK=0`, `WORLD_SIZE=1`).
 
 | | `run --no-live` | `preflight` (plain) |
 |---|---|---|
-| MemSage build | `f686ae99` (2026-11-25) | `09b2623d` (2026-11-27) |
+| MemSage build | 2026-11-25 | 2026-11-27 |
 | Python | CPython 3.12.15 | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 (NCCL 2.28.9) | 2.11.0+cu130 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
@@ -98,7 +98,7 @@ ran foreach); the leak is in host memory, which plain `preflight` records.
 
 ### memsage run report
 
-`memsage run --no-live` on build `f686ae99`, 2026-11-25, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-25, rendered afterwards with `memsage report`.
 
 ```text
 memsage · torch · rank 0 · <host> · overhead not measured   collector 34.1 ms CPU/s, peak RSS 77.5 MiB
@@ -213,7 +213,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `09b2623d`, 2026-11-27, rendered afterwards with `memsage report`.
+`memsage preflight`, 2026-11-27, rendered afterwards with `memsage report`.
 
 ```text
 preflight: POTENTIAL LEAK

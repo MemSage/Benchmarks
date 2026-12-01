@@ -103,7 +103,7 @@ rerun. Both through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (a MemSage development build) |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; transformers 5.22.2; torchtune `898670f0` (recipe lines only) |
@@ -111,7 +111,7 @@ rerun. Both through the case's runtime.
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `504d6cfb`, 2026-11-22 (first of the 3 reruns). The full
+`memsage run --torch` on the bug, 2026-11-22 (first of the 3 reruns). The full
 rendered report; the recipe's progress bar printed before it is left out.
 
 ```text
@@ -206,7 +206,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `504d6cfb`, 2026-11-22. The full rendered output; the
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output; the
 recipe's progress bar and warning are cut (`[...]`).
 
 ```text

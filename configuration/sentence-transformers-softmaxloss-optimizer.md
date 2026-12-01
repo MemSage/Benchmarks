@@ -91,7 +91,7 @@ CPU only.
 
 | | |
 |---|---|
-| MemSage | MemSage build `991cefd5` (2026-10-26); MemSage build `16704b9f` (2026-10-16) |
+| MemSage | 2026-10-26; 2026-10-16 |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | sentence-transformers 3.0.1 (bug) and 3.1.0 (fixed), transformers 4.44.2, accelerate 0.34.2, datasets 2.21.0 |
@@ -103,7 +103,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `991cefd5`, 2026-10-26, `memsage preflight --training` (the earlier name of
+2026-10-26, `memsage preflight --training` (the earlier name of
 `--torch`), one launch on 3.0.1. The text report (`memsage preflight report DIR`, exit 1) as recorded
 in the case README; the GPU capture summary that followed it (`UNAVAILABLE`, no deep provider) was
 not kept.

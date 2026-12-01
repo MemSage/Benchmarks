@@ -91,7 +91,7 @@ this build.
 
 | | |
 |---|---|
-| MemSage | MemSage build `e88efde6` (2026-10-25); earlier MemSage build `16704b9f` (2026-10-14) |
+| MemSage | 2026-10-25; 2026-10-14 |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | PEFT 0.21.0 (bug) and 0.21.0 + fix hunk (fixed), transformers 5.17.0, accelerate 1.15.0 |
@@ -103,7 +103,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `e88efde6`, 2026-10-25, `memsage preflight --training` (the earlier name of
+2026-10-25, `memsage preflight --training` (the earlier name of
 `--torch`), one launch on PEFT 0.21.0 (bug). The text report (`memsage preflight report DIR`, exit 1)
 as recorded in the case README; the GPU capture summary that followed it (`UNAVAILABLE capture
 unavailable`, `training_capture_manifest_missing`) was not kept.

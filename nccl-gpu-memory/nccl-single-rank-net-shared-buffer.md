@@ -88,7 +88,7 @@ below is the first).
 
 | | |
 |---|---|
-| MemSage build | development builds: `5efbc4f3` (`preflight`); `d87fda2e` (`run`) |
+| MemSage build | development builds |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.11.0+cu130 |
 | NCCL | 2.28.9 |
@@ -96,7 +96,7 @@ below is the first).
 
 ### memsage run report
 
-`memsage run --torch` on the bug, MemSage `d87fda2e`, 2026-11-22, first of 3 launches. The full
+`memsage run --torch` on the bug, 2026-11-22, first of 3 launches. The full
 rendered report.
 
 ```text
@@ -165,7 +165,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `5efbc4f3`, 2026-11-22. The full rendered output; a
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output; a
 NumPy import warning from torch is cut (`[...]`).
 
 ```text

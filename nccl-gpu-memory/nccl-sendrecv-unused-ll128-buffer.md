@@ -77,7 +77,7 @@ P2P write mode, two ranks on one GPU. `memsage preflight --torch` on the bug, on
 
 | | |
 |---|---|
-| MemSage build | `5efbc4f3` (a MemSage development build) |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.11.0+cu130 |
 | NCCL | 2.32.3 at `3e46c089` |
@@ -89,7 +89,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --torch` on the bug, MemSage `5efbc4f3`, 2026-11-22. Rank 0's full report, as
+`memsage preflight --torch` on the bug, 2026-11-22. Rank 0's full report, as
 printed by `memsage report` on its capture (rank 1's is the same).
 
 ```text

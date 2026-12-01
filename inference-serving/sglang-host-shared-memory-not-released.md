@@ -80,11 +80,10 @@ leak verdict.
 
 `memsage preflight --seconds 240` wrapped `-m sglang.launch_server` in the
 case's bug arm; the SIGTERM went to the `launch_server` process under the
-wrapper. 2026-11-29, MemSage build `3869a5e0`, one launch.
+wrapper. 2026-11-29, one launch.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` |
 | Python | 3.12 |
 | PyTorch | 2.13.0+cu130 |
 | SGLang | 0.5.21 + case patch, `--offload-mode shm_cpu` |
@@ -97,7 +96,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-`memsage preflight --seconds 240` on build `3869a5e0`, 2026-11-29: everything
+`memsage preflight --seconds 240`, 2026-11-29: everything
 MemSage printed after the server's own log lines. This launch printed no
 `preflight:` verdict line; the report is the capture line and the `/dev/shm`
 check.

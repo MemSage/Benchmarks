@@ -74,7 +74,7 @@ rank 0's.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325`, MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0, NCCL 2.30.7 |
@@ -82,7 +82,7 @@ rank 0's.
 
 ### memsage run report
 
-`memsage run --torch`, bug program, 2026-11-25, MemSage build `30fe9325`. The text below is
+`memsage run --torch`, bug program, 2026-11-25. The text below is
 `memsage report` on rank 0's capture.
 
 ```text

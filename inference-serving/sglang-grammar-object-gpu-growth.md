@@ -94,12 +94,11 @@ the memory's allocation site, not the cycle.
 Both modes wrapped the real `python -m sglang.launch_server` with the case's
 flags and grammar-guided (`structural_tag`) requests; buggy program only.
 
-- `memsage run --no-live`: 2026-11-27, MemSage build `0c1c08c7`, 2,000 requests, 0 errors. The driver ended the server with SIGKILL, which is why the report's headline reads `KILLED`.
-- `memsage preflight --torch --seconds 420`: 2026-11-29, MemSage build `3869a5e0`, 420 requests.
+- `memsage run --no-live`: 2026-11-27, 2,000 requests, 0 errors. The driver ended the server with SIGKILL, which is why the report's headline reads `KILLED`.
+- `memsage preflight --torch --seconds 420`: 2026-11-29, 420 requests.
 
 | | |
 |---|---|
-| MemSage build | `0c1c08c7` (run), `3869a5e0` (preflight) |
 | Python | 3.12.8 |
 | PyTorch | 2.8.0+cu128 |
 | SGLang | 0.5.4.post1 |
@@ -108,7 +107,7 @@ flags and grammar-guided (`structural_tag`) requests; buggy program only.
 
 ### memsage run report
 
-`memsage run --no-live` on build `0c1c08c7`, 2026-11-27 (no `--torch`); the
+`memsage run --no-live`, 2026-11-27 (no `--torch`); the
 `memsage report` rendering of the capture, in full.
 
 ```text
@@ -203,7 +202,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch --seconds 420` on build `3869a5e0`, 2026-11-29: the
+`memsage preflight --torch --seconds 420`, 2026-11-29: the
 verdict lines and the scheduler's section. Cut: the sections of the six other
 processes (each `UNAVAILABLE` or without GPU findings), the process table and
 the per-process host analyses.

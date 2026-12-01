@@ -77,7 +77,7 @@ launch the same day on the same build without it.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325`, MemScope analysis and deep provider, with a development change to GPU site attribution applied (later merged as `a11b8256`; not rerun on the merged build) |
+| MemSage build | MemScope analysis and deep provider, with a development change to GPU site attribution applied (later merged; not rerun on the merged build) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
@@ -85,7 +85,7 @@ launch the same day on the same build without it.
 
 ### memsage run report
 
-`memsage run --torch` on the bug program, 2026-11-25, MemSage build `30fe9325` with the site-attribution
+`memsage run --torch` on the bug program, 2026-11-25, MemSage build with the site-attribution
 change. The text below is the report `memsage run` printed at the end of the launch.
 
 ```text

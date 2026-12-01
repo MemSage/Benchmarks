@@ -73,9 +73,9 @@ The bug needs Unsloth gradient checkpointing: with it off, the vision LoRA train
 
 ### Verdict
 
-**Reported.** In a rerun on MemSage build `8b9fd7b1` (2026-11-23, one bug launch) under
+**Reported.** In a rerun (2026-11-23, one bug launch) under
 `memsage preflight --torch`, the update-eligibility check (E9) warned on exactly the 28 vision LoRA
-parameters and on none of the 28 language LoRA parameters. On the earlier MemSage build `a5e580af6`
+parameters and on none of the 28 language LoRA parameters. On an earlier MemSage build
 no check reported the bug.
 
 ### How it was run
@@ -86,7 +86,7 @@ binding model and optimizer itself, then `memsage report --json`.
 
 | | |
 |---|---|
-| MemSage | MemSage build `8b9fd7b1` (rerun, 2026-11-23); MemSage build `a5e580af6` (2026-11-13), built without GPU capture analysis |
+| MemSage | rerun 2026-11-23; 2026-11-13, built without GPU capture analysis |
 | Python | 3.12 |
 | PyTorch | 2.9.1 (cu128) |
 | Libraries | unsloth 2026.4.4, unsloth_zoo 2026.4.6 (bug) and 2026.4.6 + PR #596 (fixed), transformers 5.5.0, PEFT 0.19.0, TRL 0.23.0 |
@@ -98,7 +98,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `8b9fd7b1`, 2026-11-23, `memsage preflight --torch --no-auto-bind --steps 5`, one bug
+2026-11-23, `memsage preflight --torch --no-auto-bind --steps 5`, one bug
 launch. Excerpt as recorded; the full report was not kept. Neither the rendered text nor the
 `--json` output of this rerun is in the case's evidence or in the run directories searched; the
 recorded result is: E9 warned on the bug arm and named exactly the 28 vision LoRA parameters as

@@ -74,12 +74,12 @@ peak.
 
 `memsage run --torch` on the bug, one launch, 2026-11-25, in the case's own environment, then
 `memsage report` on the capture. `memsage preflight` was not run. An earlier verification on
-2026-11-10 (build `95c86a8d`, three launches) gave the same peak in backward, but 86% of it had no
+2026-11-10 (three launches) gave the same peak in backward, but 86% of it had no
 call site.
 
 | | |
 |---|---|
-| MemSage build | `30fe9325` (MemScope analysis and deep provider) |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.10.0+cu130 |
 | Libraries | unsloth 2026.5.2, unsloth_zoo 2026.5.1, transformers 5.5.0, peft 0.21.2, trl 0.24.0 |
@@ -87,7 +87,7 @@ call site.
 
 ### memsage run report
 
-`memsage run --torch` on build `30fe9325`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
 memsage · torch · overhead not measured   collector 13.5 ms CPU/s, peak RSS 55.5 MiB

@@ -84,7 +84,7 @@ with the program unchanged (automatic binding).
 
 | | |
 |---|---|
-| MemSage | MemSage build `a5e580af6`, built with its Torch runtime (torch 2.11 supported) |
+| MemSage | built with its Torch runtime (torch 2.11 supported) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 |
 | Libraries | transformers 5.14.1 (bug) and 5.15.0 (fixed), Liger Kernel 0.8.1, accelerate 1.13.0 |
@@ -96,7 +96,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `a5e580af6` (built with its Torch runtime, GPU capture working), 2026-11-13,
+MemSage (built with its Torch runtime, GPU capture working), 2026-11-13,
 `memsage preflight --torch` with the `TrainerCallback`, transformers 5.14.1, launch 1 of 3. This is
 the final report the launch printed (its standard error from the report header on). Launches 2 and 3
 printed the same B13 warning with the same figures.

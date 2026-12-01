@@ -94,7 +94,7 @@ MemSage's `TrainerCallback` binding the model Axolotl loaded; then `memsage repo
 
 | | |
 |---|---|
-| MemSage | MemSage build `8f49d549` (2026-10-22); MemSage build `e3390c95` (2026-10-25); later rerun on MemSage build `bb435e6aa` |
+| MemSage | 2026-10-22; 2026-10-25; a later rerun |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cu130 |
 | Libraries | Axolotl 0.13.2, Transformers 4.57.6, PEFT 0.18.1, TRL 0.27.0, bitsandbytes 0.49.1, Accelerate 1.12.0, DeepSpeed 0.19.7 |
@@ -106,8 +106,8 @@ Not run for this case.
 
 ### memsage preflight report
 
-Two records of the bug launch are kept. The text report is from the 2026-10-22 runs on MemSage
-build `8f49d549` (`memsage preflight report DIR`, exit 1), as recorded in the case README; the GPU
+Two records of the bug launch are kept. The text report is from the 2026-10-22 runs
+(`memsage preflight report DIR`, exit 1), as recorded in the case README; the GPU
 capture summary that followed it (`UNAVAILABLE`, no deep provider) was not kept.
 
 ```text
@@ -117,7 +117,7 @@ preflight: WARN
         base weights: expected quantized base weights (bnb_fp4, bnb_nf4) (config.yml:4 load_in_4bit: true), found base weights of 336 LoRA targets: 336 plain bf16. If you expected quantized weights, check how your framework applies this setting; declare base_quantization "none" if plain is intended.
 ```
 
-The JSON report is from the 2026-10-25 launch on MemSage build `e3390c95` (`memsage preflight
+The JSON report is from the 2026-10-25 launch (`memsage preflight
 --training`, automatic binding), from `memsage report --json`: the status of every check, then E8
 (`lora_targets`) with its finding and the request scan's decision (per-process history and census
 rows left out).

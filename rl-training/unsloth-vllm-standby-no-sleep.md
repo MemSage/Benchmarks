@@ -95,7 +95,7 @@ step 1's training probe, against 290,390,016 B before the model load.
 
 | | |
 |---|---|
-| MemSage | MemSage build `3595f207` (deep wheel) |
+| MemSage | deep wheel |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.8.0+cu128 |
 | Libraries | unsloth 2025.10.12, unsloth_zoo 2025.10.13, TRL 0.23.0, vLLM 0.11.0, transformers 4.56.2 |
@@ -107,7 +107,7 @@ Not run for this case.
 
 ### memsage preflight report
 
-MemSage build `3595f207`, 2026-11-29, `memsage preflight --torch --no-auto-bind --steps 2` on the bug
+2026-11-29, `memsage preflight --torch --no-auto-bind --steps 2` on the bug
 arm (eager vLLM, `TORCHDYNAMO_DISABLE=1`). The full rendered report:
 
 ```text

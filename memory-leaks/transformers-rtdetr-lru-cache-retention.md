@@ -84,7 +84,7 @@ per step) under the case's pacing wrapper, 5 s per step.
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | `f686ae99` | a MemSage development build of 2026-11-25 |
+| MemSage build | a MemSage development build | a MemSage development build of 2026-11-25 |
 | Python | CPython 3.12.15 | CPython 3.12 (patch version not recorded) |
 | PyTorch | 2.11.0+cu130 | 2.11.0+cu130 |
 | Libraries | transformers at `c1bcac7a` | same |
@@ -92,7 +92,7 @@ per step) under the case's pacing wrapper, 5 s per step.
 
 ### memsage run report
 
-`memsage run --torch --no-live` on build `f686ae99`, 2026-11-25, rendered afterwards with `memsage
+`memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
 report`.
 
 ```text

@@ -92,22 +92,21 @@ blocks, without giving a verdict on it.
 ### How it was run
 
 - `memsage preflight --seconds 900 --command` over the post-runs of the 16, 64 and 256 MiB trajectories
-  in one process, bug arm, 2026-11-29, on MemSage build `3595f207` with the merged Python files of
-  `037a328f`. An earlier launch the same day, with the change before it merged, gave the same two
-  findings.
-- `memsage run --no-live --command` of one 256 MiB post-run, bug arm, 2026-11-28, on MemSage build
-  `ea27d0a7`, a development build before its merge. Report read with `memsage report --json`.
+  in one process, bug arm, 2026-11-29, on MemSage with a later change's Python files. An earlier
+  launch the same day, with the change before it merged, gave the same two findings.
+- `memsage run --no-live --command` of one 256 MiB post-run, bug arm, 2026-11-28, on a MemSage
+  development build from before that change merged. Report read with `memsage report --json`.
 
 | | |
 |---|---|
-| MemSage | MemSage build `3595f207` with the merged Python files of `037a328f` (`preflight`); MemSage build `ea27d0a7`, a development build of 2026-11-28 (`run`) |
+| MemSage | a release build with later Python changes (`preflight`); a development build of 2026-11-28 (`run`) |
 | Python | CPython 3.12.7 |
 | Application | Harbor 0.22.0, mini-swe-agent 2.4.6 |
 | Hardware | CPU only, Linux x86_64 |
 
 ### memsage run report
 
-MemSage build `ea27d0a7`, 2026-11-28, `memsage run --no-live --command` of one 256 MiB post-run (bug
+2026-11-28, `memsage run --no-live --command` of one 256 MiB post-run (bug
 arm). Only the JSON report was kept; its relevant parts, from `memsage report --json`:
 
 ```json
@@ -208,8 +207,7 @@ Key lines:
 
 ### memsage preflight report
 
-MemSage build `3595f207` with the merged Python files of `037a328f`, 2026-11-29, `memsage preflight
---seconds 900 --command` over the bug arm's three post-runs. The full rendered report:
+2026-11-29, `memsage preflight --seconds 900 --command` over the bug arm's three post-runs. The full rendered report:
 
 ```text
 preflight: POTENTIAL PEAK

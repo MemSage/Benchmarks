@@ -76,19 +76,19 @@ not run this workload on an earlier build.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325`, MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-`memsage preflight --torch` was run once, on 2026-11-03, MemSage build `0ac10780` built with a
+`memsage preflight --torch` was run once, on 2026-11-03, on a MemSage build built with a
 workaround compiler flag (`-fno-optimize-sibling-calls`), driver 615.71.09; it was not run on
 2026-11-25.
 
 ### memsage run report
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25, MemSage build `30fe9325`. The text
+`memsage run --torch` on the bug program, one launch, 2026-11-25. The text
 below is `memsage report` on that capture. Lines 92 and 95 of the script are the two passes, 85 the
 `checkpoint` call, 51 and 62 the attention and the SwiGLU input projection in `Block.forward`.
 
@@ -163,7 +163,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --training --steps 8` on the bug program, one launch, 2026-11-03, build `0ac10780`.
+`memsage preflight --training --steps 8` on the bug program, one launch, 2026-11-03.
 Excerpt as recorded; the full report was not kept:
 
 ```text

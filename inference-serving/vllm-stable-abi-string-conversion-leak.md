@@ -105,12 +105,11 @@ does not report it: its two suspects are start-up `embedding` allocations.
 Both modes ran the case's end-to-end workload (`run_e2e.py`) on vLLM 0.27.1
 (in-process engine, eager decode); buggy program only.
 
-- `memsage run` (150 rounds): 2026-11-27, MemSage build `0c1c08c7`.
-- `memsage preflight` (30 rounds requested; stopped by the default 600 s limit): 2026-11-29, MemSage build `3869a5e0`.
+- `memsage run` (150 rounds): 2026-11-27.
+- `memsage preflight` (30 rounds requested; stopped by the default 600 s limit): 2026-11-29.
 
 | | |
 |---|---|
-| MemSage build | `0c1c08c7` (run), `3869a5e0` (preflight) |
 | Python | 3.12 |
 | PyTorch | 2.13.0+cu130 |
 | vLLM | 0.27.1 |
@@ -119,7 +118,7 @@ Both modes ran the case's end-to-end workload (`run_e2e.py`) on vLLM 0.27.1
 
 ### memsage run report
 
-`memsage run` on build `0c1c08c7`, 2026-11-27 (no `--torch` flag; MemSage
+`memsage run`, 2026-11-27 (no `--torch` flag; MemSage
 reported in its torch layout because the program uses PyTorch); the report
 printed at exit, in full.
 
@@ -180,7 +179,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight` on build `3869a5e0`, 2026-11-29: everything MemSage printed
+`memsage preflight`, 2026-11-29: everything MemSage printed
 after the workload's lines.
 
 ```text
