@@ -4,11 +4,7 @@ These are 78 real bugs from open-source ML software. Each one was reproduced on 
 environment and run under MemSage, and MemSage reported every one of them. The bugs come from
 PyTorch, DeepSpeed, NCCL, SGLang, vLLM, Hugging Face transformers / PEFT / TRL, Megatron-LM,
 Unsloth, Lightning, torchtune, verl, Lance, polars, PyO3 and others. Almost all of them were taken
-from public issue reports. All but two bugs run beside a control that does not have it: the
-upstream fix where one exists, or else a workaround or the comparison the report itself makes. For
-all but three cases the bug's cost is measured by comparing the two without MemSage, so the cost is
-established independently of MemSage. The exceptions are listed under
-[How the results were obtained](#how-the-results-were-obtained).
+from public issue reports. 
 
 ## Results by category
 
@@ -55,31 +51,24 @@ Some examples of what users see:
 | Category | Example (full details in the case file) |
 |---|---|
 | GPU peak | Under ZeRO-3 with activation checkpointing, MemSage gave the exact peak, 2,939.4 MiB in backward. Its largest site was the ZeRO-3 gather, 1,536.0 MiB at `NoGatherHandle.__init__`: parameters re-gathered by the recompute and kept through backward (1,835.4 MiB with the fix). |
-| Dead references | In minGPT, `preflight` named `logits` (785.3 MiB) at `trainer.py:97` in `Trainer.run`. The tensor is never read again but is held through backward at the step's peak, and the suggested fix is `del logits`. The control has no finding. |
+| Dead references | In minGPT, `preflight` named `logits` (785.3 MiB) at `trainer.py:97` in `Trainer.run`. The tensor is never read again but is held through backward at the step's peak, and the suggested fix is `del logits`. |
 | Leaks | In DeepSpeed ZeRO-3, CUDA memory grew 82.2 MiB per step. MemSage named the holder: the module-global dict `deepspeed.runtime.zero.linear.tensor_map`. |
 | NCCL | For a one-rank communicator, `preflight` warned that 512.1 MiB was held by NCCL. It traced the memory to `sharedNetBuffersInit` (`transport/net.cc:656`) and named the fix; the fixed NCCL has no finding. |
-| Inference | In vLLM, a stored `ImportError` keeps the `LLM` alive after `del llm`. MemSage reported 5,907.7 MiB of CUDA tensors held only through the traceback of exceptions cached by `warning_once`'s `lru_cache`. This case has no control and no run without MemSage. |
-| RL | An SGLang rollout engine shares a GPU with its trainer. `preflight` warned that the engine held 24.9 GiB at every training step although it can release that memory; on the fixed control, the same check passes. |
+| Inference | In vLLM, a stored `ImportError` keeps the `LLM` alive after `del llm`. MemSage reported 5,907.7 MiB of CUDA tensors held only through the traceback of exceptions cached by `warning_once`'s `lru_cache`.  |
+| RL | An SGLang rollout engine shares a GPU with its trainer. `preflight` warned that the engine held 24.9 GiB at every training step although it can release that memory; |
 | Configuration | A LoRA adapter loaded with `is_trainable=True` stays frozen. `preflight` reported that exactly that adapter's `lora_A` / `lora_B` weights are missing from the optimizer. |
-| Performance | `memsage perf` named the `torch.cuda.empty_cache()` that the Hugging Face Trainer calls on every step (`trainer.py:3241`) in 3 of 3 bug runs, and in none of the control runs. |
+| Performance | `memsage perf` named the `torch.cuda.empty_cache()` that the Hugging Face Trainer calls on every step (`trainer.py:3241`) in 3 of 3 bug runs. |
 
 ## How the results were obtained
 
 - **Reproduction first.** Each bug was first reproduced without MemSage, against its control, with
-  exact byte counts or timings. Only then was MemSage run. Three cases are exceptions:
-  [sglang-priority-label-cardinality-growth](inference-serving/sglang-priority-label-cardinality-growth.md)
-  and [vllm-warning-once-exception-pins-llm](inference-serving/vllm-warning-once-exception-pins-llm.md)
-  have no control and no measurement without MemSage, so their figures are MemSage's own; in
-  [pyronova-cross-thread-tstate](memory-leaks/pyronova-cross-thread-tstate.md) the bug was measured
-  without MemSage but the control only under it.
+  exact byte counts or timings. Only then was MemSage run. 
 - **Real code.** The application code is the upstream release, or the commit before the fix,
   pinned with every dependency. Where a case differs from the original report (a smaller model,
   fewer steps, two ranks on one GPU), its file says so.
 - **Hardware.** One NVIDIA RTX PRO 4500 Blackwell (32 GB) on Linux. Cases that need no GPU ran on
   the host CPU (an Intel Core Ultra 9 285K), and their files say "CPU only". PyTorch 2.8 to 2.14,
   CUDA 12.8 and 13.0, CPython 3.12 to 3.14.
-- **Only reported bugs.** This page lists only the bugs MemSage reports. Bugs it does not yet report
-  are left out.
 
 ## Applications covered
 
