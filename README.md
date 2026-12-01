@@ -58,7 +58,7 @@ Some examples of what users see:
 
 ## How the results were obtained
 
-- **Reproduction first.** Each bug was first reproduced without MemSage, against its control, with
+- **Reproduction first.** Each bug was first reproduced without MemSage, with
   exact byte counts or timings. Only then was MemSage run. 
 - **Real code.** The application code is the upstream release, or the commit before the fix,
   pinned with every dependency. Where a case differs from the original report (a smaller model,
