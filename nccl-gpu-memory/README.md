@@ -2,7 +2,7 @@
 
 GPU memory NCCL allocates through the CUDA driver, outside PyTorch's caching allocator. MemSage charges it to NCCL and names the NCCL function and line.
 
-5 cases, each reproduced with its fixed control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
+5 cases, each reproduced against its control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
 
 [All results](../README.md)
 

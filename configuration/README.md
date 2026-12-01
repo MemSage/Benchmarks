@@ -2,7 +2,7 @@
 
 A requested quantization, precision, placement, optimization or trainable set is silently not applied, wasting memory or leaving parameters untrained.
 
-10 cases, each reproduced with its fixed control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
+10 cases, each reproduced against its control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
 
 [All results](../README.md)
 

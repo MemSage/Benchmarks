@@ -2,7 +2,7 @@
 
 Memory problems in reinforcement-learning stacks where training and rollout engines share GPUs or exchange large payloads.
 
-3 cases, each reproduced with its fixed control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
+3 cases, each reproduced against its control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
 
 [All results](../README.md)
 

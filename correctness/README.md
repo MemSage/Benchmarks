@@ -2,7 +2,7 @@
 
 Bugs whose effect is corrupted state rather than memory amount.
 
-2 cases, each reproduced with its fixed control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
+2 cases, each reproduced against its control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
 
 [All results](../README.md)
 

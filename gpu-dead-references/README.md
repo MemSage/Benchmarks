@@ -2,7 +2,7 @@
 
 The program never reads a tensor again, but a variable still holds it through backward or the next forward, raising the step's peak. MemSage names the variable, the line, and the fix.
 
-7 cases, each reproduced with its fixed control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
+7 cases, each reproduced against its control and reported by MemSage. Each file first analyses the problem, then gives MemSage's report.
 
 [All results](../README.md)
 

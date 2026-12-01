@@ -17,7 +17,7 @@
 With `RichProgressBar`, Lightning re-renders the progress bar on the training thread after every batch:
 each render lays out the bar's table and writes it to the terminal. With a small model that is a large
 part of the step. The issue's repro took 2.06 s on v1.5.10 and 13.19 s on v1.6.0. Here the median
-batch was 1.137 ms against 0.579 ms with the fix (1.97x): about 0.56 ms of host time added to every
+batch was 1.137 ms against 0.579 ms with the fix (1.96x): about 0.56 ms of host time added to every
 batch.
 
 ### Root cause
@@ -36,7 +36,7 @@ render moves off the training thread.
 - The issue's `BoringModel` (`Linear(32, 2)`, `self.log("train_loss", loss)` every step, SGD), random
   dataset, batch size 2, no workers, on one GPU, with `RichProgressBar()` at its defaults.
 - `accumulate_grad_batches=128`, so that an optimizer step (MemSage perf's step) lasts 90-175 ms rather
-  than 1-2 ms. This makes the bug smaller than with one batch per step (1.97x against 2.5x in a pilot).
+  than 1-2 ms. This makes the bug smaller than with one batch per step (1.96x against 2.5x in a pilot).
 - stdout on a pseudo-terminal (120 x 40): rich prints only to a terminal. With stdout to a file the
   arms did not differ (0.815 against 0.813 ms per batch).
 - 60 optimizer steps (7,680 batches) per launch, 3 launches per arm; rich's `Live.refresh` counted per
