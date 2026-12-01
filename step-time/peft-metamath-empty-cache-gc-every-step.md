@@ -80,37 +80,65 @@ Without MemSage, 2026-11-29, iterations 11-250:
 **Reported.** On the one bug launch, `memsage perf` gives an `allocator` step-time verdict: 8% of each
 step is in CUDA memory calls, and it names `run.py:302`, the per-step `torch.cuda.empty_cache()`. Its
 headline is a pace finding: the GPU had no queued work for a median 77% of the step. These are memsage
-perf (step time) findings, not memory findings. It does not name `gc.collect()`, the larger cost. The
-fixed arm was not run under MemSage.
+perf (step time) findings, not memory findings. It does not name `gc.collect()`, the larger cost.
 
 ### How it was run
 
 `memsage perf -q --steps 1000` on the script, one bug launch (81.2 s), 2026-11-29; the job ended on its
-own after 250 steps. Report read with `memsage report --json`.
+own after 250 steps. Median iteration under MemSage 171.74 ms (+10% on the 155.75 ms without it), 71.7
+segment releases per iteration.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | a deep wheel with MemScope analysis |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | PEFT v0.18.0, transformers 4.57.1, datasets 4.4.1, accelerate 1.11.0, bitsandbytes 0.48.2 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB |
 
-### What MemSage reported on the bug
+### memsage run report
 
-Judged 213 of 250 steps over 36.6 s; median iteration under MemSage 171.74 ms (+10%), 71.7 segment
-releases per iteration. Shares: CUDA memory calls 8.3%, DataLoader wait 0%, CUDA sync and copy 1.8%,
-other 89.8%. GPU busy 25%.
+Not run for this case.
 
-The `allocator` verdict:
+### memsage preflight report
+
+Not run for this case.
+
+### memsage perf report
+
+2026-11-29, `memsage perf -q --steps 1000` on the bug arm. Excerpt as
+recorded: the run's own copy of the report was not kept; this is the report text kept with the case's
+review, which ends after the pace lines (the case records the cut lines as an NVML line and "Python
+outside training (sampled): nothing at 1% of step time or more").
 
 ```text
-Each step spends 8% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 15,535 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+Bottleneck: the GPU waits for the host; in the pace window this process had no queued GPU work for a median 77% of the step on cuda:0, with the step thread mostly in code outside operators. Also measured: CUDA memory calls, 8% of step time.
+250 steps of the optimizer source, 213 eligible over 36.6 s
+Step time: 164–197 ms median (p90 164–197 ms) over 213 judged steps, without MemSage's own timed work (0.5% of step time); DataLoader wait 0%, CUDA sync and copy 2%, CUDA memory calls 8%, other 90%; GPU busy 25% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step spends 8% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 15,535 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+CUDA sync and copy: 2% of step time; calls per step: cudaStreamSynchronize 6, cudaMemcpyAsync 7; longest sites: run.py:227 (train) cudaStreamSynchronize 647 ms; coverage: imports_patched; build Torch 2.9.1+cu128 (CUDA 12.8) not verified
+CUDA memory calls: 8% of step time; 0 allocator retries and 15,535 segment releases in 213 judged steps; torch.cuda.empty_cache() 213 calls
+MemSage's own timed work, taken out of the steps: 0.47% of step time (at most 5%; 171 ms: optimizer_step_post 157 ms, backward_boundary 10.3 ms, empty_cache 3.03 ms, …); estimated work left in them: 0.45% (at most 1%; CUDA hooks 14.3 ms, allocator tracing (estimated) 125 ms, pace callback 20.1 ms, Python samples 3.69 ms); a share can read up to 0.5% of itself high where that work overlapped time the host had spare; hook work on other threads: 159 µs
+Per optimizer step on this rank: 0 batches, 1 backward call (all 213 judged steps).
+Rows unknown in 213 steps (no_dataloader_batches 213)
+GPU queue (pace window, 16 instrumented steps), cuda:0: this process had no queued work median 77% (step thread in memory calls 8%, DataLoader 0%, sync 0%), queued incl. markers 22%; instrumented steps -0.7% against plain
+cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 77%, sampled).
+cuda:0: of the samples with no queued work, the step thread was observed in CUDA memory calls 8% (see Allocator stalls), in the DataLoader 0% (see DataLoader wait), in CUDA sync and copy 0% (see CUDA sync and copy), inside operators 7%, elsewhere 84%.
+cuda:0: the host was in a launch call with all earlier work finished in median 1% of the step's samples, counted within no queued work (an upper bound: a launch can start its work before it returns).
+cuda:0: timing bias (no-queued share of the faster samples minus the slower, by sampler delay) median +42 points over 16 steps, range +23 to +52; measured, not a gate.
+[...]
 ```
 
-Pace finding (the headline): in 14 of 14 instrumented steps the process had no queued GPU work for at
-least 20% of the step (median 77%); of those samples the step thread was in CUDA memory calls 8%,
-inside operators 7%, elsewhere 84%. Python outside training: "nothing at 1% of step time or more".
+Key lines:
+
+- "Bottleneck: the GPU waits for the host; ... no queued GPU work for a median 77% of the step on cuda:0,
+  with the step thread mostly in code outside operators. Also measured: CUDA memory calls, 8%".
+- "1. Each step spends 8% of its time in CUDA memory calls ... released 15,535 segments; run.py:302 calls
+  torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call": the
+  verdict names the line.
+- "of the samples with no queued work, the step thread was observed in CUDA memory calls 8% ... inside
+  operators 7%, elsewhere 84%": the larger cost, `gc.collect()` on the next line (`run.py:303`), is in
+  "elsewhere" and in the 90% "other", and is not named.
 
 ### How MemSage points to the problem
 
@@ -119,29 +147,5 @@ pace finding says the GPU sits idle for most of each step while the training thr
 other than running operators. Opening line 302 shows the `gc.collect()` call directly beneath it, on
 the next line, which is where most of the missing time goes (98.7 ms of a 155.75 ms iteration measured
 without MemSage). The report itself does not name `gc.collect()`, so finding that cost depends on the
-user reading the code around the named line.
-
-### Control
-
-The fixed arm was not run under MemSage, so a false `allocator` verdict on the control was not checked.
-
-### What the report does and does not say
-
-- It names `empty_cache()` and its line, and the segment churn. It does not name `gc.collect()` at
-  `run.py:303`: that time is in "other" and in the pace finding's "elsewhere 84%", and no `python_host`
-  verdict names it. Of the Python stack sampler's 3,692 sample weight, 2,813 (76%) was unresolved. A
-  likely but unconfirmed reason is that `gc.collect()` holds the GIL for its whole ~99 ms, so the
-  sampler cannot read the step thread's frames.
-- A user who follows only the advice targets the 8% that MemSage measured (that variant was not run);
-  the PR's main gain, from removing `gc.collect()`, is not pointed at.
-- The advice is to remove the call entirely; upstream kept it every 10th step to hold reserved memory
-  down.
-
-### Verification record
-
-| Arm | `memsage perf` launches | Outcome |
-|---|---|---|
-| bug | 1 | `allocator` verdict naming `run.py:302`; pace finding |
-| fixed | 0 | not run |
-
-The workload under MemSage passed the same per-launch checks as the reproduction.
+user reading the code around the named line; a user who follows only the advice targets the 8% that
+MemSage measured.

@@ -76,29 +76,37 @@ the frozen classifier.
 ### Verdict
 
 **Reported.** Under `memsage preflight --torch`, the optimizer-membership check (E11) warns on
-3.0.1 that `classifier.weight` and `classifier.bias` received gradients but were in no optimizer.
-On 3.1.0 E11 passes with coverage measured. This needs the workload to bind the loss module and
-the inner `torch.optim.AdamW` to the MemSage session itself (see below).
+sentence-transformers 3.0.1 that `classifier.weight` and `classifier.bias` received gradients but
+were in no optimizer. This needs the workload to bind the loss module and the inner
+`torch.optim.AdamW` to the MemSage session itself (see below).
 
 ### How it was run
 
 `memsage preflight --torch` with a training-intent contract requiring exactly `classifier.weight`
 and `classifier.bias` (relative to the `SoftmaxLoss` module) in one complete optimizer, then
-`memsage report --json`. The workload binds `trainer.loss` as the model and the `torch.optim.AdamW`
-inside Accelerate's `AcceleratedOptimizer` as the optimizer, in `on_train_begin`. The October 16
-runs used the earlier command form (`preflight run --checks E11`). CPU only.
+`memsage report` and `memsage report --json`. The workload binds `trainer.loss` as the model and the
+`torch.optim.AdamW` inside Accelerate's `AcceleratedOptimizer` as the optimizer, in
+`on_train_begin`. The October 16 runs used the earlier command form (`preflight run --checks E11`).
+CPU only.
 
 | | |
 |---|---|
-| MemSage | 1.19.3, MemSage build `991cefd5` (2026-10-26); MemSage build `16704b9f` (2026-10-16) |
+| MemSage | 2026-10-26; 2026-10-16 |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.9.1+cpu |
-| Libraries | sentence-transformers 3.0.1 (bug) and 3.1.0 (control), transformers 4.44.2, accelerate 0.34.2, datasets 2.21.0 |
+| Libraries | sentence-transformers 3.0.1 (bug) and 3.1.0 (fixed), transformers 4.44.2, accelerate 0.34.2, datasets 2.21.0 |
 | Hardware | CPU only, Intel Core Ultra 9 285K |
 
-### What MemSage reported on the bug
+### memsage run report
 
-Text report on 3.0.1:
+Not run for this case.
+
+### memsage preflight report
+
+2026-10-26, `memsage preflight --training` (the earlier name of
+`--torch`), one launch on 3.0.1. The text report (`memsage preflight report DIR`, exit 1) as recorded
+in the case README; the GPU capture summary that followed it (`UNAVAILABLE`, no deep provider) was
+not kept.
 
 ```text
 preflight: WARN
@@ -112,8 +120,92 @@ preflight: WARN
       -> Create the optimizer after the trainable parameters are final (for PEFT: after load_adapter/set_adapter), or add these parameters to it.
 ```
 
-E11 coverage was `measured`; the other checks passed or skipped. The GPU capture summary reported
-itself unavailable, which is expected for this CPU-only build.
+The same launch's `memsage report --json`: the status of every check, then E11 with its two
+missing entries (process and scope bookkeeping left out).
+
+```json
+{
+  "verdict": "warn",
+  "checks": [
+    {"id": "sequence_truncation", "status": "pass", "coverage_state": "measured", "message": "[bound; stage=hf.tokenizer] 0/256 outputs at content limit 14 (max_length=16, explicit_argument); at most 0/256 comparable outputs were truncated. Token-loss magnitude not measured. No truncation observed in this sample at this boundary. WARN threshold: >1.00% of comparable occurrences."},
+    {"id": "lora_targets", "status": "skip", "coverage_state": "inconclusive", "message": "LoRA targets were not checked; base weights not quantized (plain fp32, 86.8 KiB)."},
+    {"id": "E11_OPTIMIZER_MEMBERSHIP", "status": "warn", "coverage_state": "measured", "message": "Optimizer membership gaps were observed on 2 retained parameter/rank entries."},
+    {"id": "E9_UPDATE_ELIGIBILITY", "status": "skip", "coverage_state": "inconclusive", "message": "Update eligibility was not checked."},
+    {"id": "sharding_redundancy", "status": "skip", "coverage_state": "not_checked", "message": "No sharding claim: the run is not sharded."},
+    {"id": "phase_memory", "status": "pass", "coverage_state": "partial", "message": "Phase memory was measured; no comparable regression was established."},
+    {"id": "cuda_oom", "status": "skip", "coverage_state": "inconclusive", "message": "B8 could not confirm its window: closed_before_exit Note: Torch 2.9.1+cpu is not among B8's tested versions (2.14.1+cu130)."},
+    {"id": "cycle_held_memory", "status": "skip", "coverage_state": "unavailable", "message": "No garbage collection was measured, so GPU memory freed only by garbage collection was not checked."}
+  ],
+  "E11_OPTIMIZER_MEMBERSHIP": {
+    "status": "warn",
+    "coverage_state": "measured",
+    "message": "Optimizer membership gaps were observed on 2 retained parameter/rank entries.",
+    "remedy": "Create the optimizer after the trainable parameters are final (for PEFT: after load_adapter/set_adapter), or add these parameters to it.",
+    "evidence": {
+      "outcome": "missing",
+      "missing": [
+        {
+          "adapters": [],
+          "alias_count": 1,
+          "aliases": ["classifier.bias"],
+          "dtype": "torch.float32",
+          "equivalent_update_declared": false,
+          "gradient_arrival_observed": false,
+          "last_gradient_microstep": null,
+          "latest_gradient_arrival_observed": true,
+          "latest_gradient_microstep": 5,
+          "logical_bytes": 12,
+          "microsteps": 0,
+          "module": "classifier",
+          "name": "classifier.bias",
+          "numel": 3,
+          "optimizer_group_count": 0,
+          "optimizer_groups": [],
+          "phase": "train",
+          "rank": 0,
+          "requires_grad": true,
+          "role": "base",
+          "sample_index": 1,
+          "shape": [3]
+        },
+        {
+          "adapters": [],
+          "alias_count": 1,
+          "aliases": ["classifier.weight"],
+          "dtype": "torch.float32",
+          "equivalent_update_declared": false,
+          "gradient_arrival_observed": false,
+          "last_gradient_microstep": null,
+          "latest_gradient_arrival_observed": true,
+          "latest_gradient_microstep": 5,
+          "logical_bytes": 1152,
+          "microsteps": 0,
+          "module": "classifier",
+          "name": "classifier.weight",
+          "numel": 288,
+          "optimizer_group_count": 0,
+          "optimizer_groups": [],
+          "phase": "train",
+          "rank": 0,
+          "requires_grad": true,
+          "role": "base",
+          "sample_index": 1,
+          "shape": [3, 96]
+        }
+      ]
+    }
+  }
+}
+```
+
+Key lines:
+
+- `[warn] Trainable parameters missing from the optimizer`: E11, the only check that warns,
+  coverage `measured`.
+- `classifier.bias   [3]` and `classifier.weight   [3, 96]`: exactly the `SoftmaxLoss` classifier.
+- `Backward computed gradients for both (last at microstep 5), but no optimizer held them at any
+  check.`: the parameters train in backward but the optimizer never sees them, which points at how
+  the optimizer groups were built.
 
 ### How MemSage points to the problem
 
@@ -121,31 +213,3 @@ The user sees that `classifier.weight` and `classifier.bias` got gradients at ev
 optimizer ever held them. Since the classifier belongs to the loss, not to the model passed to the
 Trainer, this points at how the Trainer builds its optimizer groups (from the model only). The fix
 is sentence-transformers 3.1.0, which builds the groups from the loss module.
-
-### Control
-
-On 3.1.0, E11 passes (outcome `covered`, both classifier parameters in AdamW groups 0 and 1) with
-coverage measured; the report lists no findings.
-
-### What the report does and does not say
-
-- It names the two classifier parameters and says they had gradients but no optimizer held them.
-  It does not name the Trainer's optimizer construction as the cause, and it does not judge learning
-  rates or weight decay.
-- The result depends on the binding. Binding the `SentenceTransformer` instead of the loss module
-  gave verdict `pass` with E11 skipped and coverage inconclusive (the classifier names do not exist
-  there). MemSage's own `TrainerCallback` binds that model and Accelerate's wrapper, so with it E11
-  would be inconclusive, not a finding.
-- E11 reports parameter metadata, not memory.
-
-### Verification record
-
-| Date | MemSage build | Launches | Outcome |
-|---|---|---|---|
-| 2026-10-16 | pre-packaging harness | 3 bug, 3 control | E11 warns `missing` exactly the two classifier parameters 3/3; passes 3/3 on the control |
-| 2026-10-16 | `16704b9f`, fresh setup (final packaged run) | 3 bug, 3 control | same, 3/3 and 3/3 |
-| 2026-10-26 | `991cefd5`, `memsage preflight --torch` | 1 bug, 1 control, run twice | E11 warns on 3.0.1 in both; passes on 3.1.0 in both |
-| 2026-11 (results index of 2026-11-22) | `bb435e6aa` | 1 bug, 1 control | same outcome; the CPU control passes only with a MemSage development change; not in the case's validation record |
-
-Negative controls on 2026-10-16: the wrong binding above (verdict `pass`, coverage inconclusive),
-and a launch without closing the session (still a warning with coverage measured).

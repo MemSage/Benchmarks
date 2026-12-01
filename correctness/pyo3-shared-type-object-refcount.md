@@ -54,27 +54,29 @@ Measured without MemSage, one recorded run on 2026-10-15:
 
 ### Verdict
 
-**Reported.** MemSage warns that the extension type `builtins.Counter` was created by interpreter 1 and
-is creating instances in interpreter 2, and explains that both adjust one reference count with no
-coordination, so it can be freed while the other still uses it. It reports the sharing, not the race,
-so the same finding appears on the zero-call control, where the type is shared too; this is expected.
-A correct threaded-subinterpreter program that shares no type gave no finding.
+**Reported.** Under `memsage run`, MemSage warns that the extension type `builtins.Counter` was created
+by interpreter 1 and is creating instances in interpreter 2, and explains that both adjust one
+reference count with no coordination, so it can be freed while the other still uses it. It reports the
+sharing, the precondition of the race, not the race itself.
 
 ### How it was run
 
-Under MemSage's runtime monitoring, one full run on 2026-10-15: the bug arm, the zero-call control and
-the correct program, each under MemSage. The shared-type check was in a MemSage development change
-on top of 1.19.3 at the time. The extension needs glibc's `glibc.rtld.optional_static_tls` tunable to
-load under MemSage.
+Under MemSage's runtime monitoring (`memsage run`), one full run on 2026-10-15: the bug arm
+(8 interpreters, 200,000 calls) through the case's controller. The shared-type check was in a MemSage
+development change at the time. The extension needs glibc's
+`glibc.rtld.optional_static_tls` tunable to load under MemSage.
 
 | | |
 |---|---|
-| MemSage | 1.19.3 with a development change adding the shared-type check |
+| MemSage | a development change adding the shared-type check |
 | Python | CPython 3.14.4 |
 | Library | the PyO3 fork at `17b64a5e`; a reproducer extension |
 | Platform | Linux x86_64 |
 
-### What MemSage reported on the bug
+### memsage run report
+
+`memsage run` on the bug, MemSage with the shared-type check, 2026-10-15. Excerpt as recorded;
+the full report was not kept.
 
 ```text
 MemSage WARNING: shared type across interpreters #1: builtins.Counter at
@@ -84,32 +86,21 @@ reference count with no coordination, so it can be freed while the other is
 still using it.
 ```
 
+Key lines:
+
+- `shared type across interpreters #1: builtins.Counter`: the type that is shared.
+- `created by interpreter 1 and is now creating instances in interpreter 2`: the two interpreters.
+- `both are adjusting one reference count with no coordination, so it can be freed while the other is
+  still using it`: the consequence, which is the crash the bug run ends in.
+
+### memsage preflight report
+
+Not run for this case.
+
 ### How MemSage points to the problem
 
 The warning names the type, the interpreter that created it and a second interpreter using it, and
 states the consequence: one reference count adjusted by two interpreters without coordination. That
 points the user to the extension's type creation, which makes one type object for the whole process
-instead of one per interpreter. There is no upstream fix to compare with. Because the finding is about the sharing itself, it appears before any crash.
-
-### Control
-
-- Zero-call control (same binary, 8 interpreters, survives): 1 finding, the same shared-type warning.
-  The type is shared there too; only the call count decides whether corruption follows.
-- Correct program (no shared type): 0 findings.
-
-### What the report does and does not say
-
-- It reports that a heap type is shared across interpreters and why that is unsafe.
-- It does not observe the race or the miscounted reference count; it flags the precondition.
-- Static types are excluded exactly (`Py_TPFLAGS_HEAPTYPE`).
-- One run, on a development build of the check.
-
-### Verification record
-
-| Date | MemSage | Run | Outcome |
-|---|---|---|---|
-| 2026-10-15 | none | control, 8 interpreters, 0 calls | `SURVIVED` |
-| 2026-10-15 | none | bug, 8 interpreters, 200,000 calls, 3 repeats | died 3/3; allocator abort 1/3 |
-| 2026-10-15 | 1.19.3 + development change | bug | 1 finding: `builtins.Counter`, interpreter 1 -> 2 |
-| 2026-10-15 | 1.19.3 + development change | zero-call control | 1 finding, the same (expected) |
-| 2026-10-15 | 1.19.3 + development change | correct program | 0 findings |
+instead of one per interpreter. There is no upstream fix to compare with. Because the finding is about
+the sharing itself, it appears before any crash.

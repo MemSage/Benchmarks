@@ -79,33 +79,63 @@ process also peaked at 14.4 GiB resident, as its shuffle buffer holds Python obj
 **Reported.** On the one bug launch, `memsage perf` gives a `dataloader` step-time verdict: each step
 waits 37% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
 while it waits. These are memsage perf (step time) findings, not memory findings. Its advice, worker
-processes, is not the upstream fix, which is in datasets. The fixed arm was not run under MemSage.
+processes, is not the upstream fix, which is in datasets.
 
 ### How it was run
 
 `memsage perf -q` on the workload, one bug launch (173 s), 2026-11-29; perf stopped it at its default
-limit (100 eligible steps spanning at least 60 s). Report read with `memsage report --json`.
+limit (100 eligible steps spanning at least 60 s). The workload's own median step under MemSage was
+952.7 ms (961.4 ms without).
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3595f207` (a deep wheel with MemScope analysis) |
+| MemSage | a deep wheel with MemScope analysis |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
 | Libraries | datasets `a6d8f587`; pyarrow 21.0.0; numpy 2.3.3 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-Judged: 100 steps over 95.1 s. D (DataLoader wait) 37.1%, S (sync) 61.8%, A (CUDA memory calls) 0%,
-other 1.1%. Pace: finding, 14 of 14 steps, median no queued GPU work 40%; of those samples the step
-thread was in the DataLoader 98% of the time. The workload's own median step under MemSage was
-952.7 ms (961.4 ms without). The report's line:
+Not run for this case.
+
+### memsage preflight report
+
+Not run for this case.
+
+### memsage perf report
+
+2026-11-29, `memsage perf -q` on the bug arm. The full rendered report:
 
 ```text
+Bottleneck: waiting for data (step thread CPU-busy), 37% of step time; in the pace window this process had no queued GPU work for a median 40% of the step on cuda:0.
+138 steps of the optimizer source, 100 eligible over 95.1 s; stopped: 100 eligible steps over at least 60 s
+Step time: 0.918–1.05 s median (p90 1.05–1.31 s) over 100 judged steps, without MemSage's own timed work (0.1% of step time); DataLoader wait 37%, CUDA sync and copy 62%, CUDA memory calls 0%, other 1%; GPU busy 58% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 1. Each step waits 37% of its time for DataLoader 0 (no workers); GPU busy 58% (mean of 95 samples) (a graphics process, such as a display server, also used the device; its rendering is in this share) during these steps' time range. At most 37% shorter steps. While the step waited, the step thread was running or ready to run 100% of the time. Change to try: use worker processes (num_workers > 0) (it has no workers).
+CUDA sync and copy: 62% of step time; calls per step: cudaStreamSynchronize 3, cudaMemcpyAsync 3; longest sites: workload.py:179 (main) cudaStreamSynchronize 58.5 s, workload.py:170 (main) cudaMemcpyAsync 244 ms; coverage: imports_patched; build Torch 2.9.1+cu128 (CUDA 12.8) not verified
+CUDA memory calls: 0% of step time; 0 allocator retries and 0 segment releases in 100 judged steps
+MemSage's own timed work, taken out of the steps: 0.15% of step time (at most 5%; 138 ms: optimizer_step_post 122 ms, dataloader_next 8.86 ms, backward_boundary 6.76 ms, …); estimated work left in them: 0.02% (at most 1%; CUDA hooks 943 µs, allocator tracing (estimated) 5.86 ms, pace callback 896 µs, Python samples 9.66 ms); a share can read up to 0.1% of itself high where that work overlapped time the host had spare; hook work on other threads: 117 ns
+Per optimizer step on this rank: 1 batch of 16 rows (16 rows), 1 backward call (all 100 judged steps).
+GPU queue (pace window, 16 instrumented steps), cuda:0: this process had no queued work median 40% (step thread in memory calls 0%, DataLoader 98%, sync 1%), queued incl. markers 60%; instrumented steps -7.2% against plain
+cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 40%, sampled).
+cuda:0: of the samples with no queued work, the step thread was observed in CUDA memory calls 0% (see Allocator stalls), in the DataLoader 98% (see DataLoader wait), in CUDA sync and copy 1% (see CUDA sync and copy), inside operators 0%, elsewhere 1%.
+cuda:0: the host was in a launch call with all earlier work finished in median 0% of the step's samples, counted within no queued work (an upper bound: a launch can start its work before it returns).
+cuda:0: timing bias (no-queued share of the faster samples minus the slower, by sampler delay) median +4 points over 16 steps, range -38 to +22; measured, not a gate.
+NVML: all 33 samples in the series bins overlapping the window were this job's alone.
+Python outside training (sampled, 2,158 samples in 100 judged steps): nothing at 1% of step time or more.
 ```
 
-S is the GPU step itself: the longest sync site is the workload's per-step `loss.item()`.
+Key lines:
+
+- "Bottleneck: waiting for data (step thread CPU-busy), 37% of step time": the headline.
+- "1. Each step waits 37% of its time for DataLoader 0 (no workers) ... While the step waited, the step
+  thread was running or ready to run 100% of the time": the wait is CPU work on the training thread,
+  which with no workers is the dataset's own iteration (`.shuffle().with_format("torch")`).
+- "of the samples with no queued work, the step thread was observed ... in the DataLoader 98%": the GPU
+  idles while the loader runs.
+- CUDA sync and copy (62%) is the GPU step itself, at the workload's per-step `loss.item()`
+  (`workload.py:179`); "Python outside training ... nothing at 1%", since the slow path is inside
+  `DataLoader.__next__`.
 
 ### How MemSage points to the problem
 
@@ -113,27 +143,7 @@ The report says that more than a third of each step is the training thread fetch
 CPU-busy, while the GPU has nothing queued. Since the loader has no workers, that time is the dataset's
 own iteration: here an `IterableDataset` with `.shuffle().with_format("torch")`. Timing one example from
 that chain against the same chain without `shuffle()` shows the cost (in the case's probe, 10.70 against
-0.52 ms per example over the first 64, buffer fill included), which leads to the datasets issue and the fix that keeps the shuffle buffer in Arrow. Worker
-processes, the report's advice, would move the conversion to other cores rather than remove it.
-
-### Control
-
-The fixed arm was not run under MemSage, so a false `dataloader` verdict on the control was not
-checked. Its DataLoader wait by the workload's own timer was 5% of the step, under perf's 10% threshold.
-
-### What the report does and does not say
-
-- It names the loader, its share of the step, the missing workers and that the wait is CPU work. It
-  does not name datasets' shuffle buffer or the torch formatter; its Python-outside-training section
-  lists nothing, since the slow path is inside `DataLoader.__next__`.
-- The advice names the loader's configuration, not the dataset chain. A run with workers was not
-  measured.
-
-### Verification record
-
-| Arm | `memsage perf` launches | Outcome |
-|---|---|---|
-| bug | 1 | `dataloader` verdict |
-| fixed | 0 | not run |
-
-The workload under MemSage passed the same per-launch checks as the reproduction.
+0.52 ms per example over the first 64, buffer fill included), which leads to the datasets issue and the
+fix that keeps the shuffle buffer in Arrow. The report does not name datasets' shuffle buffer or the
+torch formatter, and its advice, worker processes, would move the conversion to other cores rather than
+remove it.

@@ -76,35 +76,43 @@ The difference is 524,288,000 B (500.0 MiB): the dead logits rounded up to the a
 ### Verdict
 
 **Reported.** `memsage preflight --torch` names the dead `logits` (499.8 MiB) in the recipe's training
-loop, held through backward of step 2 at the step's peak, with the fix `del`. On the control (#1235)
-it makes no claim. `memsage run --torch` measures both peaks exactly in backward (3,497.4 against
-2,997.4 MiB) and lists the `.contiguous()` line that creates the logits as the bug's largest call site;
-by design it does not judge whether a reference is dead.
+loop (`scenario.py:142` in `Recipe.train_bug`), held through backward of step 2 at the step's peak,
+with the fix `del`. `memsage run --torch` measures the peak exactly (3,497.4 MiB, in backward) and lists
+the `.contiguous()` line that creates the logits as a 499.8 MiB call site; by design it does not judge
+whether a reference is dead.
 
 ### How it was run
 
-`memsage preflight --torch` and `memsage run --torch`, 2026-11-22: one launch per variant and mode,
-except the `preflight` control, which was rerun until its dead-reference check ran (three launches;
-36 inspections). Earlier `run --torch` verifications: 2026-11-11 (3 per variant) and 2026-11-14 (bug, 1).
+`memsage run --torch` and `memsage preflight --torch` (default window, 5 steps) on the bug, one launch
+each, 2026-11-22, through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (1.0.0, a MemSage development build); the rerun `preflight` control on `dccc8993` (the same with a clearer error message for a refused capture start); `3ec0e62e` on 2026-11-11; `11ecb644a` on 2026-11-14 |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; transformers 5.22.2; torchtune `f0a15c55` (loop lines only) |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`preflight --torch` (dead-reference check, B14): `logits` (499.8 MiB) in the recipe's training loop,
-held through backward of step 2 at the step's peak; fix: `del`.
-
-`run --torch`, rendered GPU section (2026-11-11 verification; the 2026-11-22 run gave the same peak):
+`memsage run --torch` on the bug, 2026-11-22. The full rendered report.
 
 ```text
+memsage · torch · overhead not measured   collector 8.9 ms CPU/s, peak RSS 54.0 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (no target process sample)
+No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       2,063.3 MiB       highest resident memory of the training process
+
+GPU MEMORY
   GPU peak        3,497.4 MiB       highest allocated bytes observed during recorded step 2; includes the in-step
                                     maximum
+  allocator peak  3,497.4 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   3,880.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   3,489.3 MiB       tracked requested bytes; step 2 in backward; steady 3,489.3 MiB in backward (steps
                                     2-3), 0 MiB; startup 3,014.2 MiB in backward; usage layer unavailable (baseline not
@@ -118,38 +126,194 @@ held through backward of step 2 at the step's peak; fix: `del`.
                                     peak, built from step 2
     call site     499.8 MiB         cross_entropy:3561 (torch) <- Recipe.train_bug:137 <- run:233 <- run:71; ACTIVATION;
                                     14% of the peak
+    call site     499.8 MiB         LogSoftmaxBackward0 ← cross_entropy:3561 (torch) <- Recipe.train_bug:137 <- run:233
+                                    <- run:71; INTERMEDIATE; 14% of the peak
+    call site     499.8 MiB         NllLoss2DBackward0 ← cross_entropy:3561 (torch) <- Recipe.train_bug:137 <- run:233
+                                    <- run:71; INTERMEDIATE; 14% of the peak
+    call site     221.5 MiB         PreTrainedModel.to:3710 <- run:229 <- run:71; PARAMETER; 6% of the peak
+    other sites   1,268.7 MiB       36% of the peak
+  cuda:0 allocator at peak
+                  3,880.0 MiB       reserved; read at the boundary after step 2; allocated 1,456.4 MiB, active 1,456.4
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 2,423.6 MiB:
+                                    537.6 MiB in split blocks, 1,886.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (no target process sample)
+                                    outside the allocator: not judged (no target process sample)
+  cuda:0 outside the step
+                  2,514.5 MiB       tracked requested bytes, not in the step peaks; setup 2,514.5 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 3,014.2 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 729 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 70.5%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch workload.py <same arguments>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  LEAK CHECK INCONCLUSIVE                                           ║
+║     Evidence: no suspect found, but the run ended before a growth  ║
+║               window could open                                    ║
+╚════════════════════════════════════════════════════════════════════╝
+Status: LEAK CHECK INCONCLUSIVE
 ```
 
-`Recipe.train_bug:133` is the `.contiguous()` line that creates the dead `logits`. Badge:
-`NO SUSTAINED GROWTH`, no finding.
+Key lines:
+
+- `GPU peak 3,497.4 MiB ... during recorded step 2`, `step 2 in backward`: the peak is in backward.
+- `call site 499.8 MiB Recipe.train_bug:133 <- run:233 <- run:71; ACTIVATION`: the `.contiguous()`
+  line that creates `logits`, still allocated at the backward peak.
+- `NO SUSTAINED GROWTH`, no finding: run mode labels the tensor ACTIVATION and does not say that it is
+  dead.
+
+### memsage preflight report
+
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output.
+
+```text
+preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)
+MemSage WARNING: Correcting symbol for malloc from 0x421760 to 0x7d5efa6ad730
+MemSage WARNING: Correcting symbol for free from 0x421c00 to 0x7d5efa6ade10
+GPU preflight process-1663083-d2c5f7fa1fb2: measured 
+  Allocation sites (fixed window, process-wide allocator births):
+    allocation sites measured for 5 steps; of the 5 kept in the record: 4 covered, 1 partial from arming, 0 not covered; 3 shown, 2 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+    note: coverage assumes memsage's allocator-history settings stayed in place between boundaries
+    note: another thread allocating during a snapshot can move a block to the next step
+    Step 1 (allocated since the recording started before the first optimizer step, still live at the step-1 optimizer post-hook, process-wide; partial from arming): 1,229.2 MiB in 127 blocks
+      499.8 MiB  1 × 499.8 MiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:133 in train_bug
+      443.9 MiB  82 blocks, most often 2.0 MiB (32 of them)  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:148 in train_bug
+      32.0 MiB  1 × 32.0 MiB  transformers/models/llama/modeling_llama.py:243 in forward
+      32 KiB  1 × 32 KiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:134 in train_bug
+      8 B  2 blocks in 2 more sites
+      253.5 MiB  40 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Step 2 (allocated since the step-1 post-hook, still live at the step-2 optimizer post-hook, process-wide; covered): 721.3 MiB in 44 blocks
+      499.8 MiB  1 × 499.8 MiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:133 in train_bug
+      32 KiB  1 × 32 KiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:123 in train_bug
+      32 KiB  1 × 32 KiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:134 in train_bug
+      4 B  1 × 4 B  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:139 in train_bug
+      4 B  1 blocks in 1 more site
+      221.5 MiB  39 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Step 3 (allocated since the step-2 post-hook, still live at the step-3 optimizer post-hook, process-wide; covered): 721.3 MiB in 44 blocks
+      499.8 MiB  1 × 499.8 MiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:133 in train_bug
+      32 KiB  1 × 32 KiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:123 in train_bug
+      32 KiB  1 × 32 KiB  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:134 in train_bug
+      4 B  1 × 4 B  gpu-leak/torchtune-dead-logits-before-backward/scenario.py:139 in train_bug
+      4 B  1 blocks in 1 more site
+      221.5 MiB  39 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Allocation sites, not holders: where the bytes were allocated, not what keeps them alive.
+  GPU 0: peak 3,659,692,380 B; final 1,520,318,712 B
+  4 more step comparisons in analysis.json (analysis.increments)
+  Process native aggregate (all devices, not per device): CUDA allocations=2,969, frees=2,804, dropped=0, unmatched=0, incomplete=0; spool drops 0; budget exhausted False
+  Live storage cut: not_collected
+    Full inventory: <capture>/training/process-1663083-d2c5f7fa1fb2/live-storage.json
+  Limitation: Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+  Details: <capture>/training/process-1663083-d2c5f7fa1fb2/analysis.json
+  (reported while the target was still training; the final report is written when it exits)
+memsage · torch preflight · snapshot · process-1663083-d2c5f7fa1fb2 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      3,490.2 MiB       tracked peak 3,490.2 MiB at step 2 in backward; by category below, from B's peak,
+                                    built from step 2; the peak is the highest bytes at an analysed point on this
+                                    device; devices are never summed
+    ACTIVATION    1,793.2 MiB       51% of the tracked peak
+    INTERMEDIATE  1,000.4 MiB       29% of the tracked peak
+    OPTIMIZER_STATE
+                  443.0 MiB         13% of the tracked peak
+    PARAMETER     221.5 MiB         6% of the tracked peak
+    call site     499.8 MiB         Recipe.train_bug:133 <- run:233 <- run:71; ACTIVATION; 14% of the tracked peak; from
+                                    B's peak, built from step 2
+    call site     499.8 MiB         cross_entropy:3561 (torch) <- Recipe.train_bug:137 <- run:233 <- run:71; ACTIVATION;
+                                    14% of the tracked peak
+    call site     499.8 MiB         LogSoftmaxBackward0 ← cross_entropy:3561 (torch) <- Recipe.train_bug:137 <- run:233
+                                    <- run:71; INTERMEDIATE; 14% of the tracked peak
+    call site     499.8 MiB         NllLoss2DBackward0 ← cross_entropy:3561 (torch) <- Recipe.train_bug:137 <- run:233
+                                    <- run:71; INTERMEDIATE; 14% of the tracked peak
+    call site     221.5 MiB         PreTrainedModel.to:3710 <- run:229 <- run:71; PARAMETER; 6% of the tracked peak
+    other sites   1,269.6 MiB       36% of the tracked peak
+  cuda:0 outside the step
+                  2,514.5 MiB       tracked requested bytes, not in the step peaks; setup 2,514.5 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 3,014.2 MiB, is not setup's)
+
+EVIDENCE  observed
+  allocation site step 1 · gpu-leak/torchtune-dead-logits-before-backward/scenario.py:133 in train_bug
+                  499.8 MiB (partial: partial from arming)
+                                    1 × 499.8 MiB; allocated since the recording started before the first optimizer
+                                    step, still live at the step-1 optimizer post-hook, process-wide; partial from
+                                    arming
+  11 more recorded entries with --verbose
+
+COVERAGE
+  allocation sites measured for 5 steps; of the 5 kept in the record: 4 covered, 1 partial from arming, 0 not covered; 3
+  shown, 2 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+  lineage not collected (peak copies, copy checks, view pins, live storages); add --gpu-capture
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch workload.py <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <capture>/training
+preflight: WARN
+  Model bound automatically: LlamaForCausalLM and AdamW (custom loop).
+  [warn] GPU memory held only by dead Python references
+      499.8 MiB is held only by locals the code does not read again, held through backward of step 2 (this call's peak 3,490.2 MiB, the step's peak):
+  logits (499.8 MiB)  scenario.py:142 in Recipe.train_bug, held until the function returns
+      Checked over 5 steps (3.1 s).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [skip] GPU memory outside the PyTorch allocator
+      GPU memory outside the PyTorch allocator could not be judged.
+      Outside the allocator at step 5, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry; survival not judged: the ledger could not hook a family of driver calls, so it was not judged; NCCL was in use before MemSage activated, so a communicator initialization's outcome (live, or pending until its NCCL group ends) may be misread; this MemSage build does not track NCCL communicators' lifetimes, so communicator survival was not judged; a library loaded since the last check had not yet had its routes to ncclCommDestroy or ncclCommAbort checked, so communicator survival was not judged at that step), PyTorch other 0.0 MiB, libcublas.so.13 16.3 MiB.
+      Checked over 5 steps (3.1 s).
+      Not checked: GPU memory outside the PyTorch allocator — the ledger could not hook a family of driver calls, so it was not judged.
+      Not checked: GPU memory outside the PyTorch allocator — NCCL was in use before MemSage activated, so a communicator initialization's outcome (live, or pending until its NCCL group ends) may be misread.
+      Not checked: GPU memory outside the PyTorch allocator — this MemSage build does not track NCCL communicators' lifetimes, so communicator survival was not judged.
+      Not checked: GPU memory outside the PyTorch allocator — a library loaded since the last check had not yet had its routes to ncclCommDestroy or ncclCommAbort checked, so communicator survival was not judged at that step.
+      note: Each rank's evidence is in --json.
+  [skip] Parameters the optimizer never changed
+      Whether the optimizers changed their parameters could not be decided.
+      Checked over 5 steps (3.1 s).
+      Not checked: parameter updates — no parameter was judged at any step.
+      Not checked: parameter updates — some parameters had no sampled position with a non-zero gradient large enough not to round away.
+      note: Each process's evidence is in --json.
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (3.1 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.64 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 1086.0 MiB peak (root), complete; stopped at --steps 5
+c10 CPU and pinned allocations are also present in the host stream
+```
+
+Key lines:
+
+- `[warn] GPU memory held only by dead Python references`: `499.8 MiB ... held through backward of
+  step 2 (this call's peak 3,490.2 MiB, the step's peak)`.
+- `logits (499.8 MiB)  scenario.py:142 in Recipe.train_bug, held until the function returns`: the
+  variable and the loop it lives in.
+- ``-> Delete the name after its last use (`del name`)``: the line upstream added in #1235.
 
 ### How MemSage points to the problem
 
 The `preflight` warning says that `logits` (499.8 MiB) in the recipe's training loop is held only by a
 variable the code never reads again, through backward and at the step's peak. A user reading the loop
 finds that `logits` is last used to compute the loss, and the warning's remedy, `del`, is exactly the
-line upstream added in #1235. In `run` mode the same tensor appears as the largest call site, the
-`.contiguous()` line that creates it.
-
-### Control
-
-- `preflight --torch`: the dead-reference check ran and made no claim.
-- `run --torch`: exact peak, 2,997.4 MiB, in backward; no site for the dead logits (its largest is
-  `cross_entropy:3561 (torch) <- Recipe.train_fixed:196`, 499.8 MiB).
-
-### What the report does and does not say
-
-- `preflight` names the variable, its size, that it is held at the step's peak, and the remedy.
-- `run` labels the dead tensor `ACTIVATION` although autograd saved nothing from it; with only the bug's
-  run report, a user sees a 500 MiB "activation" next to the loss's own tensors.
-- The control's `preflight` check needed three launches before it ran.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-11 | `3ec0e62e` | bug and control without MemSage, 3 each | 6/6 reproduced, identical bytes |
-| 2026-11-11 | `3ec0e62e` | `run --torch`, 3 per variant | exact peak in backward 3/3 each, all 8 steps captured |
-| 2026-11-14 | `11ecb644a` | `run --torch`, bug x1 | exact peak, step 2, backward |
-| 2026-11-22 | `504d6cfb` | `run --torch`, 1 per variant | exact peaks, 3,497.4 and 2,997.4 MiB |
-| 2026-11-22 | `504d6cfb` / `dccc8993` | `preflight --torch`: bug x1, control x3 | bug: `logits` named; control: no finding once the check ran |
+line upstream added in #1235. In `run` mode the same tensor appears as a 499.8 MiB call site at the
+`.contiguous()` line that creates it, but only as an ACTIVATION.

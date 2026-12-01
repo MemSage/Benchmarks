@@ -70,41 +70,45 @@ slack in where each peak falls.
 **Reported.** `memsage run --torch` reported rank 0's exact GPU peak, 2,208.3 MiB, in backward, and
 attributed the held buffers to FSDP's reduce-buffer allocator, `DefaultAllocMixin.allocate:59`:
 992.0 MiB INTERMEDIATE (31 layers x 32 MiB) plus 96.0 MiB TEMPORARY. It does not name the object that
-holds them, and gives no warning that the peak is too high; the excess shows by comparison with the
-1-D mesh control.
+holds them, and gives no warning that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+One launch on 2026-11-25: two torchrun ranks, each under its own `memsage run --torch`; the report is
+rank 0's.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0, NCCL 2.30.7 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-20): two torchrun ranks, each under its own `memsage run --torch`, MemSage build
-`d5dbd788` (1.0.0), MemScope analysis and deep provider, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
-
-- GPU peak 2,208.3 MiB, exact, in backward (step 1).
-- `DefaultAllocMixin.allocate:59`: 992.0 MiB INTERMEDIATE plus 96.0 MiB TEMPORARY. 992 MiB is exactly
-  31 x 32 MiB, the fp32 reduce outputs held by 31 layers.
-- Memory left after each step is flat; no growth.
-
-Rendered excerpt of rank 0 (2026-11-20 record, same peak and site):
+`memsage run --torch`, bug program, 2026-11-25. The text below is
+`memsage report` on rank 0's capture.
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · rank 0 · <host> · overhead not measured   collector 17.9 ms CPU/s, peak RSS 78.6 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       1,996.9 MiB       highest resident memory of the training process
+
+GPU MEMORY
   GPU peak        2,208.3 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  2,208.3 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   2,714.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   2,208.3 MiB       tracked requested bytes; step 1 in backward; steady 2,208.3 MiB in backward (steps
-                                    2-3), 0 MiB; startup 2,208.3 MiB in backward
+                                    2-3), 0 MiB; startup 2,208.3 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
     INTERMEDIATE  992.0 MiB         45% of the peak
     AUTOGRAD      544.0 MiB         25% of the peak
     ACTIVATION    528.3 MiB         24% of the peak
@@ -114,7 +118,48 @@ No sustained CUDA growth over steps 3-8
     call site     512.0 MiB         FSDPParam._init_sharded_param:340 (torch) <- run:41 <- run:71 <- main:115;
                                     ACTIVATION; 23% of the peak
     call site     512.0 MiB         _to_dtype_if_needed:177; AUTOGRAD; 23% of the peak
+    call site     64.0 MiB          MmBackward0 ← Linear.forward:134 (torch) <- run:53 <- run:71 <- main:115; AUTOGRAD
+                                    32.0 MiB + TEMPORARY 32.0 MiB; 3% of the peak
+    call site     32.0 MiB          Linear.forward:134 (torch) <- run:53 <- run:71 <- main:115; ACTIVATION; 1% of the
+                                    peak
+  cuda:0 allocator at peak
+                  2,714.0 MiB       reserved; read at the boundary after step 1; allocated 1,088.2 MiB, active 1,088.2
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 1,625.8 MiB:
+                                    17.8 MiB in split blocks, 1,608.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  1,040.0 MiB       tracked requested bytes, not in the step peaks; setup 1,040.0 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 562.0 MiB of
+                                    reserved memory gained while it was open was not allocated (562.0 MiB free cache;
+                                    reserved 0 MiB -> 1,114.0 MiB, live back to 552.0 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 2,208.3 MiB,
+                                    is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 490 entries in 6 sequences (matched by order); step 1 -> 2 match
+                                    confidence 99.9%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak 2,208.3 MiB` and `step 1 in backward`: the exact peak and its phase.
+- `INTERMEDIATE 992.0 MiB 45% of the peak`: memory still held, not transient, at the backward peak.
+- `call site 1,088.0 MiB DefaultAllocMixin.allocate:59; INTERMEDIATE 992.0 MiB + TEMPORARY 96.0 MiB`:
+  FSDP's reduce buffers; 992 MiB is exactly 31 x 32 MiB, one fp32 reduce output per layer.
+- `call site 512.0 MiB _to_dtype_if_needed:177; AUTOGRAD`: the bf16 gradients cast from them.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -124,26 +169,3 @@ backward, a multiple of one layer's 32 MiB fp32 gradient shard, next to the bf16
 cast tell a user that something keeps every layer's fp32 reduce output until backward ends; on an
 HSDP mesh that is the all-reduce state. Since upstream keeps the hold on purpose, the practical
 option shown here is a 1-D mesh where HSDP is not needed (peak 1,232.5 MiB).
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-20 record the 1-D-mesh control's rank-0 peak equalled its
-workload's, 1,232.5 MiB, also in backward of step 1, with `allocate:59` at 128.0 MiB (96.0 MiB
-INTERMEDIATE), 3/3 launches; rank 1 finalized with 8 steps in every launch.
-
-### What the report does and does not say
-
-- It gives the exact peak in backward and attributes the held buffers to FSDP's reduce-buffer
-  allocator with their total size.
-- It does not name the holder (`FSDPParamGroup._all_reduce_state`), only where the buffers were
-  allocated, and does not say that a 1-D mesh frees them; the verdict is about growth
-  (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; `allocate:59` 992.0 MiB INTERMEDIATE + 96.0 MiB TEMPORARY |
-| 2026-11-20 | no MemSage, bug and control (2 ranks) | 3 + 3 | 6/6 reproduced, identical bytes on both ranks |
-| 2026-11-20 | `memsage run --torch`, bug (2 ranks) | 3 | rank 0 exact peak in backward 3/3; rank 1 finalized 3/3 |
-| 2026-11-20 | `memsage run --torch`, control (2 ranks) | 3 | rank 0 exact peak in backward 3/3; rank 1 finalized 3/3 |

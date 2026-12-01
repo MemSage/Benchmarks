@@ -68,72 +68,103 @@ The difference, 9,265,764,352 B (8,836.5 MiB), is 2.28 times the fp32 logits ten
 **Reported.** `memsage run --torch` measured the exact peak, 15,895.9 MiB, placed it in backward, and
 named its three largest sites, 3,880.0 MiB each, as the loss on the fp32 logits: `cross_entropy` and
 its two backward nodes, `LogSoftmaxBackward0` and `NllLossBackward0`. It gives no warning about the
-peak; the waste is established against the fixed control (7,059 MiB).
+peak.
 
 ### How it was run
 
-`memsage run --torch` on the bug, one launch, 2026-11-25, in the case's own environment. An earlier
-verification on 2026-11-10 with an older build ran the bug and the control three times each.
-
-| | 2026-11-25 run | 2026-11-10 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) | `95c86a8d` (1.0.0, MemScope analysis) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.10.0+cu130 | 2.10.0+cu130 |
-| Libraries | unsloth 2026.5.2, unsloth_zoo 2026.5.1, transformers 5.5.0, peft 0.21.2, trl 0.24.0 | the same |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | the same model |
-
-### What MemSage reported on the bug
-
-2026-11-25 (build `30fe9325`):
+`memsage run --torch` on the bug, one launch, 2026-11-25, in the case's own environment, then
+`memsage report` on the capture. `memsage preflight` was not run. An earlier verification on
+2026-11-10 (three launches) gave the same peak in backward, but 86% of it had no
+call site.
 
 | | |
 |---|---|
-| GPU peak | 15,895.9 MiB, in backward |
-| Largest sites | `cross_entropy`, `LogSoftmaxBackward0`, `NllLossBackward0`: 3,880.0 MiB each |
+| MemSage build | MemScope analysis and deep provider |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.10.0+cu130 |
+| Libraries | unsloth 2026.5.2, unsloth_zoo 2026.5.1, transformers 5.5.0, peft 0.21.2, trl 0.24.0 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-3,880.0 MiB is the size of the fp32 (4,096 x 248,320) logits tensor.
+### memsage run report
 
-The older build did not attribute this peak: on 2026-11-10 (build `95c86a8d`) 86% of it had no call site.
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 13.5 ms CPU/s, peak RSS 55.5 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (no target process sample)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       3,740.6 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 31,175.4 MiB
+                                    used
+
+GPU MEMORY
   GPU peak        15,895.9 MiB      highest allocated bytes observed during recorded step 2; includes the in-step
                                     maximum
+  allocator peak  15,895.9 MiB      the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   17,608.0 MiB      allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   15,895.0 MiB      tracked requested bytes; step 2 in backward; steady 15,895.0 MiB in backward (steps
-                                    2-3), 0 MiB; startup 15,828.6 MiB in backward; usage layer unavailable (baseline not
-                                    yet active)
-    call site     13,640.0 MiB      no call site (not captured budget); 86% of the peak; from B's peak, built from step
-                                    2
-    other sites   2,255.0 MiB       14% of the peak
+                                    2-3), 0 MiB; startup 15,828.6 MiB in backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); usage layer unavailable (baseline not yet active)
+    INTERMEDIATE  7,760.0 MiB       49% of the peak
+    ACTIVATION    5,920.0 MiB       37% of the peak
+    PARAMETER     2,157.4 MiB       14% of the peak
+    call site     3,880.0 MiB       cross_entropy:3504 (torch) <- fixed_cross_entropy:36 <- ForCausalLMLoss:66 <-
+                                    Qwen3_5ForConditio; ACTIVATION; 24% of the peak; from B's peak, built from step 2
+    call site     3,880.0 MiB       LogSoftmaxBackward0 ← cross_entropy:3504 (torch) <- fixed_cross_entropy:36 <-
+                                    ForCausalLMLoss:66; INTERMEDIATE; 24% of the peak
+    call site     3,880.0 MiB       NllLossBackward0 ← run:107 <- run:71 <- main:115; INTERMEDIATE; 24% of the peak
+    call site     2,147.2 MiB       _materialize_copy:787 <- spawn_materialize.<locals>._job:801; PARAMETER; 14% of the
+                                    peak
+    call site     1,940.0 MiB       Linear.forward:134 (torch) <- Qwen3_5ForConditionalGeneration.forward:1934 <-
+                                    can_return_tuple.<; ACTIVATION; 12% of the peak
+    other sites   167.8 MiB         1% of the peak
+  cuda:0 allocator at peak
+                  17,608.0 MiB      reserved; read at the boundary after step 2; allocated 4,226.0 MiB, active 4,226.0
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 13,382.0
+                                    MiB: 3,900.0 MiB in split blocks, 9,482.0 MiB other; outside the allocator
+                                    unavailable (no target process sample)
+  cuda:0 outside the allocator
+                  unavailable (no target process sample)
+                                    outside the allocator: not judged (no target process sample)
+  cuda:0 outside the step
+                  11,968.6 MiB      tracked requested bytes, not in the step peaks; setup 11,968.6 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 5,354.5 MiB of
+                                    reserved memory gained while it was open was not allocated (5,354.5 MiB free cache;
+                                    reserved 0 MiB -> 13,424.0 MiB, live back to 8,068.6 MiB): held by the allocator,
+                                    not by the program; setup's call sites not known (step 1's recorded peak, 15,828.6
+                                    MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 19,981 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 84.9%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%); baseline partly dynamic: 1 entries, 20.0 MiB
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak        15,895.9 MiB`: the exact peak, `step 2 in backward`.
+- `call site     3,880.0 MiB       cross_entropy:3504 (torch) <- fixed_cross_entropy:36 <- ForCausalLMLoss:66`: the stock loss runs on fp32 logits; 3,880.0 MiB is the size of the fp32 (4,096 x 248,320) logits tensor.
+- `call site     3,880.0 MiB       LogSoftmaxBackward0 ← cross_entropy:3504` and `NllLossBackward0`: two more logits-sized buffers in the loss's backward.
+- Together the three sites are 73% of the peak.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The newer report shows that most of a 15.5 GiB peak is three logits-sized fp32 buffers in the loss and
-its backward. A user who expects Unsloth's fused loss, which never builds full fp32 logits, sees that
-the stock cross-entropy is running instead. That leads to checking `model.loss_function`, which is the
-stock `ForCausalLMLoss`, and to the loss-mapping patch that unsloth-zoo#656 extends.
-
-### Control
-
-Not rerun on 2026-11-25. On 2026-11-10 (build `95c86a8d`, 3 launches) MemSage reported the control's
-peak exactly, 7,059.3 MiB, also in backward of step 2 (steady 7,048.0 MiB); 37% of it had no call
-site. Neither report names a finding; both carry `NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- With the newer build it names the loss and its fp32 backward as the peak's largest holders.
-- It does not name `logits.float()` or say that the wrong loss function is mapped.
-- Both variants peak in backward; the waste shows by comparing with the control.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-10 | `95c86a8d` | bug and control without MemSage, 3 each | 6/6 reproduced, identical peak bytes |
-| 2026-11-10 | `95c86a8d` | bug under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured; 86% without a call site |
-| 2026-11-10 | `95c86a8d` | control under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak in backward; loss sites named |
+The report shows that most of a 15.5 GiB peak is three logits-sized fp32 buffers in the loss and
+its backward, under `ForCausalLMLoss`. A user who expects Unsloth's fused loss, which never builds full
+fp32 logits, sees that the stock cross-entropy is running instead. That leads to checking
+`model.loss_function`, which is the stock `ForCausalLMLoss`, and to the loss-mapping patch that
+unsloth-zoo#656 extends.

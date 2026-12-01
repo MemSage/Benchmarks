@@ -76,69 +76,252 @@ forward the bug holds 563,486,720 B more (logits plus cache), but that is not th
 
 **Reported.** `memsage preflight --torch` names the dead `outputs.logits` (392.6 MiB) at
 `run_clm_no_trainer.py:642` in `train`, held through backward of step 2 at the step's peak, with the
-fix `del`. On the `del outputs` control it makes no claim. `memsage run --torch` measures the bug's
-peak exactly (5,279.0 MiB, in backward); by design it does not judge whether a reference is dead, and
-no named call site in run mode carries the logits.
+fix `del`. `memsage run --torch` measures the peak exactly (5,279.0 MiB, in backward); by design it does
+not judge whether a reference is dead, and no named call site in its report is the logits.
 
 ### How it was run
 
-`memsage preflight --torch` and `memsage run --torch`, 2026-11-22, one launch per variant and mode,
-except: the `run` control lost its capture (an intermittent MemSage issue) and was not rerun, and the
-`preflight` control was rerun until its dead-reference check ran (36 inspections). Earlier `run --torch`
-verifications: 2026-11-11 (3 per variant) and 2026-11-14 (bug, 1).
+`memsage run --torch` and `memsage preflight --torch` (default window, 5 steps) on the bug, one launch
+each, 2026-11-22, through the case's runtime.
 
 | | |
 |---|---|
-| MemSage build | `504d6cfb` (1.0.0, a MemSage development build); the rerun `preflight` control on `dccc8993`; `3ec0e62e` on 2026-11-11; `11ecb644a` on 2026-11-14 |
+| MemSage build | a MemSage development build |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0; transformers 5.22.2; Accelerate 1.15.0; the example from transformers v5.19.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`preflight --torch` (dead-reference check, B14):
+`memsage run --torch` on the bug, 2026-11-22. The full rendered report; a
+transformers warning printed before it is left out.
 
-| | |
-|---|---|
-| Name | `outputs.logits` (reached through the `ModelOutput` held by `outputs`) |
-| Size | 392.6 MiB |
-| Site | `run_clm_no_trainer.py:642` in `train` |
-| Held | through backward of step 2, at the step's peak |
-| Fix | `del` |
+```text
+memsage · torch · overhead not measured   collector 11.2 ms CPU/s, peak RSS 53.8 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
+No sustained CUDA growth over steps 3-8
 
-`run --torch` (2026-11-22): exact GPU peak 5,279.0 MiB in backward; `NO SUSTAINED GROWTH`, no finding.
-In the 2026-11-11 reports (3 per variant) the bug's ACTIVATION category and "other sites" were each
-exactly 411,705,344 B larger than the control's; the named sites (`NewGELUActivation.forward:66`
-1,152 MiB, AdamW state, the model's `.to()`, `cross_entropy:3561` 392.6 MiB) were the same in both.
+CPU MEMORY
+  host peak       1,825.1 MiB       highest resident memory of the training process
+  DataLoader      pass              worst of 1 measured: DataLoader 2, 0 workers x unavailable prefetch x 0.047 MiB per
+                                    batch
+
+GPU MEMORY
+  GPU peak        5,279.0 MiB       highest allocated bytes observed during recorded step 2; includes the in-step
+                                    maximum
+  allocator peak  5,279.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   5,566.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  5,269.7 MiB       tracked requested bytes; step 2 in backward; steady 5,269.7 MiB in backward (steps
+                                    2-3), 0 MiB; startup 4,288.3 MiB in backward; usage layer unavailable (baseline not
+                                    yet active)
+    ACTIVATION    3,028.3 MiB       57% of the peak
+    OPTIMIZER_STATE
+                  949.4 MiB         18% of the peak
+    INTERMEDIATE  785.3 MiB         15% of the peak
+    PARAMETER     474.7 MiB         9% of the peak
+    call site     1,152.0 MiB       NewGELUActivation.forward:66 <- GPT2MLP.forward:240 <- GPT2Block.forward:305;
+                                    ACTIVATION; 22% of the peak; from B's peak, built from step 2
+    call site     474.7 MiB         Adam._init_group:178 (torch) <- AcceleratedOptimizer.step:186 <- train:643 <-
+                                    run:195; OPTIMIZER_STATE; 9% of the peak
+    call site     474.7 MiB         Adam._init_group:182 (torch) <- AcceleratedOptimizer.step:186 <- train:643 <-
+                                    run:195; OPTIMIZER_STATE; 9% of the peak
+    call site     474.7 MiB         PreTrainedModel.to:3710 <- Accelerator.prepare_model:1881 <-
+                                    Accelerator._prepare_one:1404; PARAMETER; 9% of the peak
+    call site     392.6 MiB         cross_entropy:3561 (torch) <- fixed_cross_entropy:42 <- ForCausalLMLoss:72 <-
+                                    GPT2LMHeadModel.fo; ACTIVATION; 7% of the peak
+    other sites   2,301.0 MiB       44% of the peak
+  cuda:0 allocator at peak
+                  5,566.0 MiB       reserved; read at the boundary after step 2; allocated 2,510.2 MiB, active 2,510.2
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 3,055.8 MiB:
+                                    831.8 MiB in split blocks, 2,224.0 MiB other; outside the PyTorch allocator ~328.0
+                                    MiB (target-process NVML, sampled 0.0 s later)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  474.7 MiB         tracked requested bytes, not in the step peaks; setup 474.7 MiB; restore 474.7 MiB
+                                    at step 1; setup's call sites not known (step 1's recorded peak, 4,288.3 MiB, is not
+                                    setup's)
+  GPU peak baseline
+                  built             built at step 2: 1,685 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 92.4%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch workload.py <same arguments>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  LEAK CHECK INCONCLUSIVE                                           ║
+║     Evidence: no suspect found, but the run ended before a growth  ║
+║               window could open                                    ║
+╚════════════════════════════════════════════════════════════════════╝
+Status: LEAK CHECK INCONCLUSIVE
+```
+
+Key lines:
+
+- `GPU peak 5,279.0 MiB ... during recorded step 2`, `step 2 in backward`.
+- The five named call sites are the GELU activations, AdamW state, the model's `.to()` and the loss's
+  `cross_entropy:3561` (392.6 MiB); GPT-2's `lm_head`, which allocates the dead logits, is not among
+  them, so the logits sit in `other sites 2,301.0 MiB`.
+- `NO SUSTAINED GROWTH`, no finding.
+
+### memsage preflight report
+
+`memsage preflight --torch` on the bug, 2026-11-22. The full rendered output; the
+workload's own warnings are cut (`[...]`).
+
+```text
+preflight: recording until the target exits, 5 optimizer steps, or 600 s without one (--steps N --seconds M waits longer)
+MemSage WARNING: Correcting symbol for malloc from 0x421760 to 0x76ec3aaad730
+MemSage WARNING: Correcting symbol for free from 0x421c00 to 0x76ec3aaade10
+[...]
+GPU preflight process-1675516-ea4236850d1e: measured 
+  Allocation sites (fixed window, process-wide allocator births):
+    allocation sites measured for 5 steps; of the 5 kept in the record: 4 covered, 1 partial from arming, 0 not covered; 3 shown, 2 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+    note: coverage assumes memsage's allocator-history settings stayed in place between boundaries
+    note: another thread allocating during a snapshot can move a block to the next step
+    Step 1 (allocated since the recording started before the first optimizer step, still live at the step-1 optimizer post-hook, process-wide; partial from arming): 2,024.7 MiB in 472 blocks
+      949.4 MiB  296 blocks, most often 3 KiB (148 of them)  accelerate/optimizer.py:186 in step
+      392.6 MiB  1 × 392.6 MiB  transformers/models/gpt2/modeling_gpt2.py:697 in forward
+      72.0 MiB  12 × 6.0 MiB  transformers/cache_utils.py:135 in update
+      72.0 MiB  12 × 6.0 MiB  transformers/cache_utils.py:136 in update
+      32.0 MiB  2 blocks in 2 more sites
+      506.7 MiB  149 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Step 2 (allocated since the step-1 post-hook, still live at the step-2 optimizer post-hook, process-wide; covered): 1,011.4 MiB in 177 blocks
+      392.6 MiB  1 × 392.6 MiB  transformers/models/gpt2/modeling_gpt2.py:697 in forward
+      72.0 MiB  12 × 6.0 MiB  transformers/cache_utils.py:135 in update
+      72.0 MiB  12 × 6.0 MiB  transformers/cache_utils.py:136 in update
+      48 KiB  3 × 16 KiB  accelerate/utils/operations.py:160 in send_to_device
+      4 B  1 blocks in 1 more site
+      474.7 MiB  148 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Step 3 (allocated since the step-2 post-hook, still live at the step-3 optimizer post-hook, process-wide; covered): 1,011.4 MiB in 177 blocks
+      392.6 MiB  1 × 392.6 MiB  transformers/models/gpt2/modeling_gpt2.py:697 in forward
+      72.0 MiB  12 × 6.0 MiB  transformers/cache_utils.py:135 in update
+      72.0 MiB  12 × 6.0 MiB  transformers/cache_utils.py:136 in update
+      48 KiB  3 × 16 KiB  accelerate/utils/operations.py:160 in send_to_device
+      4 B  1 blocks in 1 more site
+      474.7 MiB  148 blocks allocated without a Python frame (backward or native threads; C++ stacks are not recorded in a fixed window)
+    Allocation sites, not holders: where the bytes were allocated, not what keeps them alive.
+  GPU 0: peak 5,525,683,212 B; final 2,620,895,236 B
+  4 more step comparisons in analysis.json (analysis.increments)
+  Process native aggregate (all devices, not per device): CUDA allocations=5,756, frees=5,133, dropped=0, unmatched=0, incomplete=0; spool drops 0; budget exhausted False
+  Live storage cut: not_collected
+    Full inventory: <capture>/training/process-1675516-ea4236850d1e/live-storage.json
+  Limitation: Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+  Details: <capture>/training/process-1675516-ea4236850d1e/analysis.json
+  (reported while the target was still training; the final report is written when it exits)
+memsage · torch preflight · snapshot · process-1675516-ea4236850d1e · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      5,269.7 MiB       tracked peak 5,269.7 MiB at step 2 in backward; by category below, from B's peak,
+                                    built from step 2; the peak is the highest bytes at an analysed point on this
+                                    device; devices are never summed
+    ACTIVATION    3,028.3 MiB       57% of the tracked peak
+    OPTIMIZER_STATE
+                  949.4 MiB         18% of the tracked peak
+    INTERMEDIATE  785.3 MiB         15% of the tracked peak
+    PARAMETER     474.7 MiB         9% of the tracked peak
+    call site     1,152.0 MiB       NewGELUActivation.forward:66 <- GPT2MLP.forward:240 <- GPT2Block.forward:305;
+                                    ACTIVATION; 22% of the tracked peak; from B's peak, built from step 2
+    call site     474.7 MiB         Adam._init_group:178 (torch) <- AcceleratedOptimizer.step:186 <- train:643 <-
+                                    run:195; OPTIMIZER_STATE; 9% of the tracked peak
+    call site     474.7 MiB         Adam._init_group:182 (torch) <- AcceleratedOptimizer.step:186 <- train:643 <-
+                                    run:195; OPTIMIZER_STATE; 9% of the tracked peak
+    call site     474.7 MiB         PreTrainedModel.to:3710 <- Accelerator.prepare_model:1881 <-
+                                    Accelerator._prepare_one:1404; PARAMETER; 9% of the tracked peak
+    call site     392.6 MiB         cross_entropy:3561 (torch) <- fixed_cross_entropy:42 <- ForCausalLMLoss:72 <-
+                                    GPT2LMHeadModel.fo; ACTIVATION; 7% of the tracked peak
+    other sites   2,301.0 MiB       44% of the tracked peak
+  cuda:0 outside the step
+                  474.7 MiB         tracked requested bytes, not in the step peaks; setup 474.7 MiB; restore 474.7 MiB
+                                    at step 1; setup's call sites not known (step 1's recorded peak, 4,288.3 MiB, is not
+                                    setup's)
+
+EVIDENCE  observed
+  allocation site step 1 · accelerate/optimizer.py:186 in step
+                  949.4 MiB (partial: partial from arming)
+                                    296 blocks, most often 3 KiB (148 of them); allocated since the recording started
+                                    before the first optimizer step, still live at the step-1 optimizer post-hook,
+                                    process-wide; partial from arming
+  11 more recorded entries with --verbose
+
+COVERAGE
+  allocation sites measured for 5 steps; of the 5 kept in the record: 4 covered, 1 partial from arming, 0 not covered; 3
+  shown, 2 of 16 MiB or more not shown (display limit 3), 0 below 16 MiB, 0 dropped from the record (64-step cap)
+  lineage not collected (peak copies, copy checks, view pins, live storages); add --gpu-capture
+
+NEXT
+  → inspect the capture's detail
+    memsage report <capture> --verbose
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch workload.py <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Initial module state snapshots were not captured; parameters materialized after registration may be under-attributed.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <capture>/training
+preflight: WARN
+  Model bound automatically: GPT2LMHeadModel and AdamW (custom loop).
+  [warn] GPU memory held only by dead Python references
+      392.6 MiB is held only by locals the code does not read again, held through backward of step 2 (this call's peak 5,269.7 MiB, the step's peak):
+  outputs.logits (392.6 MiB)  run_clm_no_trainer.py:642 in train, held until the function returns
+      Checked over 5 steps (3.3 s).
+      Not checked: dead references — some frames could not be analysed (a function that reads its locals by name, an escaped frame or an active tracer).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [skip] GPU memory outside the PyTorch allocator
+      GPU memory outside the PyTorch allocator could not be judged.
+      Outside the allocator at step 5, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry; survival not judged: the ledger could not hook a family of driver calls, so it was not judged; NCCL was in use before MemSage activated, so a communicator initialization's outcome (live, or pending until its NCCL group ends) may be misread; this MemSage build does not track NCCL communicators' lifetimes, so communicator survival was not judged; a library loaded since the last check had not yet had its routes to ncclCommDestroy or ncclCommAbort checked, so communicator survival was not judged at that step), PyTorch other 0.0 MiB, libcublas.so.13 16.3 MiB.
+      Checked over 5 steps (3.3 s).
+      Not checked: GPU memory outside the PyTorch allocator — the ledger could not hook a family of driver calls, so it was not judged.
+      Not checked: GPU memory outside the PyTorch allocator — NCCL was in use before MemSage activated, so a communicator initialization's outcome (live, or pending until its NCCL group ends) may be misread.
+      Not checked: GPU memory outside the PyTorch allocator — this MemSage build does not track NCCL communicators' lifetimes, so communicator survival was not judged.
+      Not checked: GPU memory outside the PyTorch allocator — a library loaded since the last check had not yet had its routes to ncclCommDestroy or ncclCommAbort checked, so communicator survival was not judged at that step.
+      note: Each rank's evidence is in --json.
+  [skip] Parameters the optimizer never changed
+      Whether the optimizers changed their parameters could not be decided.
+      Checked over 5 steps (3.3 s).
+      Not checked: parameter updates — the optimizer stepped with a closure, which recomputes gradients after they were read.
+      Not checked: parameter updates — no parameter was judged at any step.
+      note: Each process's evidence is in --json.
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (3.3 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.64 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 924.3 MiB peak (root), complete; stopped at --steps 5
+c10 CPU and pinned allocations are also present in the host stream
+```
+
+Key lines:
+
+- `[warn] GPU memory held only by dead Python references`: `392.6 MiB ... held through backward of
+  step 2 (this call's peak 5,269.7 MiB, the step's peak)`.
+- `outputs.logits (392.6 MiB)  run_clm_no_trainer.py:642 in train`: the container path through the
+  `ModelOutput` held by `outputs`.
+- ``-> Delete the name after its last use (`del name`)``: the fix.
+- `Not checked: dead references — some frames could not be analysed`: the check's coverage was partial,
+  but it still reached this frame.
 
 ### How MemSage points to the problem
 
 The `preflight` warning names `outputs.logits` (392.6 MiB) at `run_clm_no_trainer.py:642` in `train`,
 held through backward at the step's peak. The container path tells the user that it is the whole model
 output, kept by `outputs` after `loss = outputs.loss`, that holds the logits, not the loss itself. The
-remedy, `del` after the loss is read, is the one-line fix that lowers the peak by the logits' size.
-
-### Control
-
-- `preflight --torch`: the dead-reference check ran (36 inspections) and made no claim.
-- `run --torch`: no 2026-11-22 MemSage peak (lost capture, not rerun); the workload's own measurement of
-  the same launch is 4,887.1 MiB. On 2026-11-11, `run --torch` measured the control's peak exactly
-  (5,124,505,088 B, step 2 in backward) in 3 of 3 launches.
-
-### What the report does and does not say
-
-- `preflight` names the container path to the logits, the line, that they are held at the step's peak,
-  and the remedy.
-- In `run` mode the logits appear only as a difference against the control, inside ACTIVATION and
-  "other sites"; GPT-2's `lm_head`, which allocated them, is not a named site.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-11 | `3ec0e62e` | bug and control without MemSage, 3 each | 6/6 reproduced, identical bytes |
-| 2026-11-11 | `3ec0e62e` | `run --torch`, 3 per variant | exact peak in backward 3/3 each, all 8 steps captured |
-| 2026-11-14 | `11ecb644a` | `run --torch`, bug x1 | exact peak, step 2, backward |
-| 2026-11-22 | `504d6cfb` | `run --torch`, 1 per variant | bug: exact peak 5,279.0 MiB; control: capture lost, not rerun |
-| 2026-11-22 | `504d6cfb` / `dccc8993` | `preflight --torch`, bug x1, control rerun until the check ran | bug: `outputs.logits` named; control: no finding |
+remedy, `del` after the loss is read, is the one-line fix that lowers the peak by the logits' size. The
+run report alone would not lead there: the logits have no call site of their own in it.

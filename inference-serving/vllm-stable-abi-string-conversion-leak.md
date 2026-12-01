@@ -96,68 +96,133 @@ RSS rises once that is used up, over hours.
 
 **Reported.** `memsage preflight` reports `POTENTIAL LEAK` at the leaking C++
 function, `torch::stable::detail::ToImpl<std::string>::call` in vLLM's
-`_C_stable_libtorch.abi3.so`, with the Python caller `reshape_and_cache_flash`
-(3.3 MiB grown over 416 s on MemSage build `3869a5e0`). `memsage run` does not
-report it. No control was run under MemSage.
+`_C_stable_libtorch.abi3.so` (3.3 MiB grown over 416 s), and the capture's
+growth record gives the Python caller `reshape_and_cache_flash`. `memsage run`
+does not report it: its two suspects are start-up `embedding` allocations.
 
 ### How it was run
 
-Both modes ran the case's end-to-end workload on vLLM 0.27.1 (in-process
-engine, eager decode); buggy program only.
+Both modes ran the case's end-to-end workload (`run_e2e.py`) on vLLM 0.27.1
+(in-process engine, eager decode); buggy program only.
 
-- `memsage preflight` (30 rounds requested, default time limit): 2026-11-29, MemSage build `3869a5e0`.
-- `memsage run` (150 rounds): 2026-11-27, MemSage build `0c1c08c7` (not rerun on `3869a5e0`).
+- `memsage run` (150 rounds): 2026-11-27.
+- `memsage preflight` (30 rounds requested; stopped by the default 600 s limit): 2026-11-29.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` (preflight), `0c1c08c7` (run) |
 | Python | 3.12 |
 | PyTorch | 2.13.0+cu130 |
 | vLLM | 0.27.1 |
 | Model | Qwen2.5-0.5B-Instruct, `enforce_eager=True`, `FLASH_ATTN` |
 | GPU | one RTX PRO 4500 Blackwell (32 GB) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`memsage preflight` (`3869a5e0`, 2026-11-29):
+`memsage run`, 2026-11-27 (no `--torch` flag; MemSage
+reported in its torch layout because the program uses PyTorch); the report
+printed at exit, in full.
 
-- `POTENTIAL LEAK` at `vllm/_C_stable_libtorch.abi3.so
-  (torch::stable::detail::ToImpl<std::string>::call)`, 3.3 MiB grown over
-  416 s (4.6 MiB live at the end).
-- Python caller: `reshape_and_cache_flash` (`_custom_ops.py:2624`).
-- On `0c1c08c7` (2026-11-27): the same site, 2.2 MiB grown over 415.0 s, 2.7 MiB
-  live in 87,851 allocations at its highest point (13 rounds, 73,728 calls
-  after round 0).
+```text
+memsage · torch · overhead not measured   collector 16.0 ms CPU/s, peak RSS 83.6 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
+No sustained CUDA growth over 43 time windows
 
-`memsage run` (`0c1c08c7`, 2026-11-27): not reported. The workload's own
-measurement under `run` was +49.94 B of EngineCore live heap per call over
-915,456 calls. MemSage's two suspects were both `torch/nn/functional.py:2615
-embedding` at start-up, not this leak.
+CPU MEMORY
+  host peak       3,133.3 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 62,919.3 MiB
+                                    used
+
+GPU MEMORY
+  allocator peak  7,847.2 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   7,920.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak     7,847.2 MiB       cuda:0 (GPU-…) allocated, whole run; reserved 7,920.0 MiB; lower bound
+                                    (reset_race_possible)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  7,831.1 MiB       tracked requested bytes, not in the step peaks; setup 7,831.1 MiB
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <output>
+    machine-readable: memsage report --json <output>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch run_e2e.py <same arguments>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (2 suspects)                    ║
+║     Evidence: potential leak at embedding (torch/nn/functional.py  ║
+║               :2615)                                               ║
+╚════════════════════════════════════════════════════════════════════╝
+  Scope         : windows record joined processes; 1 forked process not checked
+Suspect #1  [GROWING SITE]  embedding (torch/nn/functional.py:2615)
+  Evidence      : potential leak at embedding (torch/nn/functional.py:2615); in 1 growth window
+  Window 1      : 77.6 MiB not freed of 77.6 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline) (a library was loaded)
+Suspect #2  [GROWING SITE]  embedding (torch/nn/functional.py:2615) (allocated without the GIL, sampled)
+  Evidence      : potential leak at embedding (torch/nn/functional.py:2615) (allocated without the
+                  GIL, sampled); in 1 growth window
+  Window 1      : about 69.6 MiB not freed of about 71.7 MiB allocated,
+                  estimated from 264 samples; 99% of its first-half bytes kept
+                  (cut: deadline) (a library was loaded)
+Status: POTENTIAL MEMORY LEAK DETECTED (2 suspects)
+```
+
+Key lines:
+
+- `NO SUSTAINED GROWTH ... over 43 time windows`: no GPU growth; the leak is on the host.
+- `POTENTIAL MEMORY LEAK DETECTED (2 suspects)`: both are `embedding (torch/nn/functional.py:2615)` in window 1, `(a library was loaded)`: start-up memory, not this leak.
+- Nothing names `ToImpl<std::string>::call` or `reshape_and_cache_flash`. The workload's own measurement under this run was +49.94 B of heap per call over 915,456 calls; the op's small allocations are sampled (one sample per 256 KiB) and were not judged growing.
+
+### memsage preflight report
+
+`memsage preflight`, 2026-11-29: everything MemSage printed
+after the workload's lines.
+
+```text
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+preflight: POTENTIAL LEAK
+  Potential leak at site-packages/vllm/_C_stable_libtorch.abi3.so (torch::stable::detail::ToImpl<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >::call...): grew 3.3 MiB over 416.389 s (pid 528616)
+preflight advisory reports: <output>
+capture: 1 + 4 processes, 2401.6 MiB peak (root), incomplete; stopped at the default 600 s limit; use --seconds N for longer
+```
+
+No `memsage report` rendering of this output was kept. The Python caller and
+the live bytes are in the capture's native-growth record
+(`native_growth.json`), trimmed to this site:
+
+```json
+{
+ "kind": "native",
+ "frame": {
+  "file": "vllm/_C_stable_libtorch.abi3.so",
+  "function": "torch::stable::detail::ToImpl<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >::call(unsigned long, unsigned long, bool) [clone .isra.0]",
+  "line": 0
+ },
+ "python_frame": {
+  "file": "vllm/_custom_ops.py",
+  "function": "reshape_and_cache_flash",
+  "line": 2624
+ },
+ "growth_bytes": 3485920,
+ "seconds": 416.389,
+ "live_bytes_end": 4862528,
+ "allocations": 151954
+}
+```
+
+Key lines:
+
+- `Potential leak at site-packages/vllm/_C_stable_libtorch.abi3.so (torch::stable::detail::ToImpl<std::__cxx11::basic_string<...> >::call...)`: the stable-ABI conversion of a `str` argument, compiled into vLLM's extension.
+- `grew 3.3 MiB over 416.389 s (pid 528616)`: small because the leak is 48 B per call beside a live heap of over 1 GiB.
+- `"python_frame"`: `vllm/_custom_ops.py`, `reshape_and_cache_flash`, line 2624: the op that passes the string.
+- `"live_bytes_end": 4862528` (4.6 MiB) in 151,954 allocations.
 
 ### How MemSage points to the problem
 
-A user sees a `POTENTIAL LEAK` in native code at `torch::stable::detail::ToImpl<std::string>::call` inside vLLM's `_C_stable_libtorch.abi3.so`, called from `reshape_and_cache_flash`. That names the stable-ABI conversion of a `str` argument as the leaking code, in a header compiled into vLLM's extension rather than in libtorch. Reading that function shows the `new std::string` that is never deleted, and the fix is to build the string on the stack (pytorch@7f0ec65, ported by vLLM PR #51185).
-
-### Control
-
-Not run under MemSage. Whether MemSage stays quiet on vLLM 0.28.0 is not known.
-
-### What the report does and does not say
-
-- preflight names the exact C++ function that leaks and the vLLM op that calls
-  it; the 48-byte-per-call pattern and the header fix are not stated.
-- The figures are small (a few MiB in about 7 minutes) because the leak is 48
-  B per call beside a live heap of over 1 GiB.
-- `run` misses it: the op's small allocations are sampled (one sample per 256
-  KiB), too few in the first half of a window to show bytes kept; they are
-  made with the GIL released and the entry has no native stack.
-- On build `e833a7a8` (2026-11-24) neither mode reported it.
-
-### Verification record
-
-| Date | MemSage build | Mode | Launches | Outcome |
-|---|---|---|---:|---|
-| 2026-11-29 | `3869a5e0` | `preflight` | 1 (bug) | `POTENTIAL LEAK` at `ToImpl<std::string>::call`, 3.3 MiB |
-| 2026-11-27 | `0c1c08c7` | `preflight` | 1 (bug) | same site, 2.2 MiB |
-| 2026-11-27 | `0c1c08c7` | `run` | 1 (bug) | not reported |
-| 2026-11-24 | `e833a7a8` | `run`, `preflight` | 1 each (bug) | not reported |
+A user sees a `POTENTIAL LEAK` in native code at `torch::stable::detail::ToImpl<std::string>::call` inside vLLM's `_C_stable_libtorch.abi3.so`, called from `reshape_and_cache_flash`. That names the stable-ABI conversion of a `str` argument as the leaking code, in a header compiled into vLLM's extension rather than in libtorch. Reading that function shows the `new std::string` that is never deleted, and the fix is to build the string on the stack (pytorch@7f0ec65, ported by vLLM PR #51185). `memsage run` would not have led there.

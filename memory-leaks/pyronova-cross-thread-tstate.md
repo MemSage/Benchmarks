@@ -65,56 +65,136 @@ queues and that the workers' thread-state C stack bounds do not match their actu
 
 ### How it was run
 
-One run of the bug per mode, with the default load (500,000 requests).
+One run of the bug per mode through the case's `run_bug.sh`, with the default load (500,000
+requests).
 
 | | `run` | `preflight` |
 |---|---|---|
-| MemSage build | `d4180002` (2026-11-25) | `09b2623d` (2026-11-27) |
+| MemSage build | 2026-11-25 | 2026-11-27 |
 | Python | CPython 3.14.4 | CPython 3.14.4 |
 | Libraries | Pyronova at `caffab79`, built with Rust 1.93.1 | same |
 | Hardware | x86_64 Linux, CPU service | same |
 
-For `preflight`, the case's service RSS limit and exit wait were raised by hand to 4,000 MiB and 600 s:
-the service reached 2,037 MiB and took 80 s to exit while the capture was written.
+For `preflight`, the case's `load.py` was changed by hand to launch `memsage preflight` instead of
+`memsage run`, and the service's RSS limit and exit wait were raised to 4,000 MiB and 600 s: the
+service reached 2,037 MiB and took 80 s to exit while the capture was written.
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `run` (`d4180002`): `POTENTIAL MEMORY LEAK DETECTED (3 suspects)`, including `_PyreResponse`, with
-  the deferred-queue evidence (objects repeatedly observed at refcount zero awaiting deferred
-  deallocation) and the stack-bound evidence (worker thread-state C stack bounds that do not match
-  their actual stacks).
-- `preflight` (`09b2623d`): `POTENTIAL LEAK` at `src/interp.rs:1486` (`call_handler`), 217.9 MiB,
-  `:484` (`py_str`), 111.8 MiB, `:1089` (`build_sky_response`), 65.1 MiB, and two more lines of the
-  same file.
+`memsage run`, 2026-11-25: the output MemSage printed when the service exited,
+taken from the service log, without the service's own log lines.
+
+```text
+memsage · run · overhead not measured   collector 9.3 ms CPU/s, peak RSS 36.3 MiB
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  host-only run
+Host memory and processes were recorded; torch is not importable here, so CUDA was not recorded
+
+CPU MEMORY
+  host peak       15,238.2 MiB      highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/session-230.scope, now 11,505.7 MiB; no cgroup limit
+                                    recorded
+
+WINDOWS
+  windows         5 opened          4 deferred
+  results         9 retained        0 evicted
+  window 1        host_growth       sites ok
+  window 2        host_growth       holders ok, sites ok
+  window 3        host_growth       holders ok, sites ok
+  window 4        hunt              holders ok, hunt ok
+  window 5        host_growth       interrupted: exit; holders ok, sites ok
+  window 5 site 1 6.4 MiB           verification_counts (<string>:381)
+  window 5 site 2 6.4 MiB           verification_counts (<string>:381)
+  window 5 site 3 6.4 MiB           verification_counts (<string>:381)
+  window 5 site 4 6.4 MiB           verification_counts (<string>:381)
+  window 5 site 5 2.8 MiB           no Python frames
+
+PROCESSES
+  root            pid 1013934       ended, exit 0
+  joined          0 processes       no other Python process joined
+
+NEXT
+  → inspect the host and process detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (3 suspects)                    ║
+║     Evidence: inferred from growth + object state, not observed    ║
+╚════════════════════════════════════════════════════════════════════╝
+Suspect #1  [PYTHON OBJECT]  dict — observed in multiple worker interpreters
+  Evidence      : inferred, not observed
+  Kept alive by : UNKNOWN — 1–3 reference(s) per sampled object not explained by
+                  any Python holder
+  Holder        : none observed
+  Related native call: src/interp.rs:1486 in pyreframework_engine::interp::SubInterpreterWorker::call_handler
+  Related native call: src/interp.rs:1217 in pyreframework_engine::interp::SubInterpreterWorker::parse_sky_response
+  Related native call: pyo3-ffi-0.28.3/src/refcount.rs:297 in pyo3_ffi::refcount::Py_DECREF
+Suspect #2  [PYTHON OBJECT]  _PyreResponse — observed in multiple worker interpreters
+  Evidence      : inferred, not observed
+  Kept alive by : UNKNOWN — 1–2 reference(s) per sampled object not explained by
+                  any Python holder
+  Holder        : none observed
+Suspect #3  [PYTHON OBJECT]  tuple — observed in multiple worker interpreters
+  Evidence      : inferred, not observed
+  Kept alive by : UNKNOWN — observed at refcount zero, awaiting deferred
+                  deallocation that does not run
+  Holder        : none observed
+Release evidence: _PyreResponse/dict/tuple objects repeatedly observed at refcount zero in deferred-deallocation queues.
+Worker thread-state C stack bounds do not match their actual stacks.
+Suggested check: PyThreadState binding to worker threads and deferred deallocation.
+Actual holder remains unconfirmed; related calls are context only.
+A hunt was not confirmed: extension objects the walk cannot traverse could hold
+the subject; `memsage preflight` traverses them.
+Status: POTENTIAL MEMORY LEAK DETECTED (3 suspects)
+```
+
+Key lines:
+
+- `Suspect #2 [PYTHON OBJECT] _PyreResponse — observed in multiple worker interpreters`, `Kept alive
+  by : UNKNOWN`: the accumulating response objects, with no Python holder.
+- `Suspect #3 ... Kept alive by : UNKNOWN — observed at refcount zero, awaiting deferred deallocation
+  that does not run`, and `Release evidence: _PyreResponse/dict/tuple objects repeatedly observed at
+  refcount zero in deferred-deallocation queues`: the objects are dead but never freed.
+- `Worker thread-state C stack bounds do not match their actual stacks.` and `Suggested check:
+  PyThreadState binding to worker threads and deferred deallocation.`: the cause, a thread state used
+  on the wrong thread.
+
+### memsage preflight report
+
+`memsage preflight`, 2026-11-27: the output MemSage printed when the service
+exited, taken from the service log, without the service's own log lines. No separate `memsage report`
+rendering was kept.
+
+```text
+preflight: recording until the target exits or 600 s (default limit; use --seconds N for longer)
+preflight: POTENTIAL LEAK
+  Potential leak at src/interp.rs:1486 (pyreframework_engine::interp::SubInterpreterWorker::call_handler): grew 217.9 MiB over 224.09 s (pid 158851)
+  Potential leak at src/interp.rs:484 (pyreframework_engine::interp::py_str): grew 111.8 MiB over 224.09 s (pid 158851)
+  Potential leak at src/interp.rs:1089 (pyreframework_engine::interp::SubInterpreterWorker::build_sky_response): grew 65.1 MiB over 224.09 s (pid 158851)
+  Potential leak at src/interp.rs:1449 (pyreframework_engine::interp::SubInterpreterWorker::call_handler): grew 58.2 MiB over 222.131 s (pid 158851)
+  Potential leak at src/interp.rs:505 (pyreframework_engine::interp::py_str_dict): grew 40.1 MiB over 224.09 s (pid 158851)
+  (6 more growing location(s) not shown (pid 158851))
+preflight advisory reports: <capture>
+capture: 1 + 0 processes, 1027.8 MiB peak (root), complete
+```
+
+Key lines:
+
+- `Potential leak at src/interp.rs:1486 (...SubInterpreterWorker::call_handler): grew 217.9 MiB over
+  224.09 s`: the largest growing site, in the engine's request handler.
+- `src/interp.rs:484 (...py_str)`, `:1089 (...build_sky_response)`, `:1449 (...call_handler)` and
+  `:505 (...py_str_dict)`: the other engine lines that build Python strings, dicts and responses for
+  each request.
 
 ### How MemSage points to the problem
 
 The `run` report names the accumulating object type, `_PyreResponse`, and says these responses are not
 held by anything: they are at reference count zero, waiting for a deferred deallocation that does not
-run. It adds that the worker threads' thread-state stack bounds do not match their real stacks. Those
-two facts together point at how the workers attach to Python, a thread state bound to the wrong OS
-thread, rather than at a missing `Py_DECREF`. The fix is to create a thread state on each worker
-thread, as upstream `fc45a7f9` does. `preflight` instead points at the engine lines that allocate the
-growing memory.
-
-### Control
-
-Not rerun on the 2026-11-25/27 builds. On 2026-11-13, with an earlier MemSage build (a development
-build with 30 s growth windows), the fixed service under `memsage run` reported `NO LEAK DETECTED` with
-0 growth windows, and its response counts stayed at 0.
-
-### What the report does and does not say
-
-- `run` names the object type, the deferred-queue state and the thread-state mismatch; it does not
-  name a holder that keeps the responses.
-- `preflight` names the engine lines that allocate the growing memory, not the deferred queue or the
-  thread state.
-
-### Verification record
-
-| Date | Build | Run | Outcome |
-|---|---|---|---|
-| 2026-10-06 | none | bug baseline | responses 10,001 -> 110,017 |
-| 2026-11-13 | development build | `run`, bug x1, fixed x1 | bug 3 suspects incl. `_PyreResponse`; fixed `NO LEAK DETECTED` |
-| 2026-11-25 | `d4180002` | `run`, bug x1 | `POTENTIAL MEMORY LEAK DETECTED (3 suspects)` |
-| 2026-11-27 | `09b2623d` | `preflight`, bug x1 | `POTENTIAL LEAK` at `interp.rs:1486`, 217.9 MiB, and four more lines |
+run. It adds that the worker threads' thread-state stack bounds do not match their real stacks, and
+suggests checking how thread states are bound to worker threads. Those facts together point at how the
+workers attach to Python, a thread state bound to the wrong OS thread, rather than at a missing
+`Py_DECREF`. The fix is to create a thread state on each worker thread, as upstream `fc45a7f9` does.
+`preflight` instead points at the engine lines that allocate the growing memory, which shows that the
+per-request Python objects are what accumulates but not why.

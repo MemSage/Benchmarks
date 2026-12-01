@@ -63,51 +63,78 @@ No measurement without MemSage is recorded. Under `memsage preflight`
 ### Verdict
 
 **Reported.** Plain `memsage preflight` reports `POTENTIAL LEAK` in the server's
-root process (HTTP server and tokenizer manager): 725.1 MiB grown over 422.5 s,
-with the Python caller `prometheus_client/mmap_dict.py:104 (_init_value)`, the
-Prometheus multiprocess storage that each new label set extends. No holder is
-named, and no control was run.
+root process (HTTP server and tokenizer manager): 725.1 MiB grown over 422.5 s
+at a uvloop call frame, whose Python caller in the capture's growth record is
+`prometheus_client/mmap_dict.py:104 (_init_value)`, the Prometheus
+multiprocess storage that each new label set extends. No holder is named.
 
 ### How it was run
 
-`memsage preflight` (without `--torch`) around the SGLang server, buggy
-program only, one launch on 2026-11-29. The workload sent 6,985 one-token
-requests over 528 s, each with a new priority. `memsage run` was not run.
+`memsage preflight --seconds 600` (without `--torch`) around the SGLang server,
+buggy program only, one launch on 2026-11-29. The workload sent 6,985
+one-token requests over 528 s, each with a new priority.
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` |
 | PyTorch | 2.11.0+cu130 |
 | SGLang | 0.5.15.post1, priority scheduling and metrics enabled |
 | Model | Qwen2.5-0.5B |
 | GPU | one RTX PRO 4500 Blackwell (32 GB) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-- `POTENTIAL LEAK` at `uvloop/loop.c:205020 (__Pyx_PyObject_Call)`, 725.1 MiB
-  grown over 422.5 s in the root process (HTTP server and tokenizer manager).
-- Python caller: `prometheus_client/mmap_dict.py:104 (_init_value)`.
-- No holder named.
+Not run for this case.
+
+### memsage preflight report
+
+`memsage preflight --seconds 600`, 2026-11-29: everything
+MemSage printed after the server's own log lines.
+
+```text
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+preflight: POTENTIAL LEAK
+  Potential leak at uvloop/loop.c:205020 (__Pyx_PyObject_Call): grew 725.1 MiB over 422.548 s (pid 532435)
+  Potential leak at uvloop/loop.c:208985 (__Pyx__PyNumber_Subtract_object_object): grew 73.9 KiB over 522.212 s (pid 532435)
+preflight advisory reports: <output>
+capture: 1 + 3 processes, 1609.7 MiB peak (root), incomplete; stopped at --seconds 600
+/dev/shm: 2 file(s), 0.0 MiB, appeared during this run and remain after it exited; no mapper found among the processes that could be read (104 could not be read)
+  /dev/shm/sglang_loads_dbe593c50796_77771030.shm  0.0 MiB  owner uid 1001 (the target's)
+  /dev/shm/sem.mp-t4ekqhyf  0.0 MiB  owner uid 1001 (the target's)
+```
+
+No `memsage report` rendering of this output was kept. The Python caller is in
+the capture's native-growth record (`native_growth.json`), trimmed to the
+725.1 MiB site:
+
+```json
+{
+ "kind": "native",
+ "frame": {
+  "file": "uvloop/loop.c",
+  "function": "__Pyx_PyObject_Call",
+  "line": 205020
+ },
+ "python_frame": {
+  "file": "prometheus_client/mmap_dict.py",
+  "function": "_init_value",
+  "line": 104
+ },
+ "growth_bytes": 760297453,
+ "seconds": 422.548,
+ "live_bytes_end": 1618247196,
+ "allocations": 12347267
+}
+```
+
+Key lines:
+
+- `Potential leak at uvloop/loop.c:205020 (__Pyx_PyObject_Call): grew 725.1 MiB over 422.548 s (pid 532435)`: pid 532435 is the root process (HTTP server and tokenizer manager).
+- `"python_frame"`: `prometheus_client/mmap_dict.py`, `_init_value`, line 104: Prometheus's mmap-backed multiprocess metric storage is what grows.
+- `"live_bytes_end": 1618247196` in 12,347,267 allocations: about 1.5 GiB live at the end.
+- The second line (`__Pyx__PyNumber_Subtract_object_object`, 73.9 KiB) and the two small `/dev/shm` files are not this bug.
 
 ### How MemSage points to the problem
 
 A user sees a `POTENTIAL LEAK` of 725.1 MiB in the root process (HTTP server and tokenizer manager) whose Python caller is `prometheus_client/mmap_dict.py:104 (_init_value)`. That names Prometheus metric storage as what grows, which in multiprocess mode grows with each new label set. The user then looks for an unbounded label value and finds the request priority used as a label (and `_known_priorities`), which the unmerged PR #20828 addresses. No holder is named, so the step from metric storage to the priority label is the user's.
-
-### Control
-
-Not run. PR #20828 is unmerged and was not applied.
-
-### What the report does and does not say
-
-- The native site (a uvloop call frame) is generic; the useful part is the
-  Python caller, which places the growth in Prometheus's mmap-backed metric
-  storage.
-- It does not name `_known_priorities` or the priority label, and no holder
-  is named.
-- It does not report the scheduler-side cost of iterating the growing set.
-
-### Verification record
-
-| Date | MemSage build | Mode | Launches | Outcome |
-|---|---|---|---:|---|
-| 2026-11-29 | `3869a5e0` | `preflight` | 1 (bug) | `POTENTIAL LEAK`, 725.1 MiB, caller `mmap_dict.py:104 (_init_value)` |

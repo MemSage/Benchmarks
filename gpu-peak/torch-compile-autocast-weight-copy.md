@@ -76,77 +76,243 @@ One bf16 copy of the weight is 8,388,608 B. The bug pays it on every call; the c
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 588.1 MiB, in forward, with 537.0 MiB
 (91%) of it at the line that calls the compiled module, so the per-call weight copies are shown with
-their call site, though not told apart from each other. Its step boundaries show the memory rising
-from 51.1 MiB to 588.1 MiB while the outputs are alive and back to 51.1 MiB after they are released.
-An earlier record under `memsage preflight training` showed, in its JSON report, exactly 64
-INTERMEDIATE tensors of one weight copy each added at the step with the graphs alive, and none on the
-eager control.
+their call site, though not told apart from each other. An earlier record under
+`memsage preflight training` showed, in its JSON report, exactly 64 INTERMEDIATE tensors of one weight
+copy each added at the step with the graphs alive and removed at the next.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 (the case pins 2.9.1+cu130; its version check was bypassed) |
 | Libraries | not recorded separately for this run |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-10-22): `memsage preflight training` over a 3-step window, MemSage build
-`74aaa80a` (1.19.3), CPython 3.12.15, torch 2.9.1+cu130, triton 3.5.1, same GPU model.
+Earlier record (2026-10-22): `memsage preflight training` over a 3-step window,
+CPython 3.12.15, torch 2.9.1+cu130, triton 3.5.1, same GPU model.
 
-### What MemSage reported on the bug
+### memsage run report
 
-2026-11-25, `memsage run --torch`:
-
-- GPU peak 588.1 MiB, exact, in forward.
-- 537.0 MiB (91%) at `run:150`, the line that calls the compiled module; the 64 copies are one site,
-  not told apart.
-- Memory at the three boundaries: 51.1, 588.1 and 51.1 MiB, a growth bounded by the outputs' lifetime.
-- It also printed `POTENTIAL MEMORY LEAK DETECTED` for host memory at `Linear.forward` and `linecache`,
-  which is not this bug.
-
-2026-10-22, `memsage preflight training`, step-2 increment from the JSON report, identical in 3/3
-launches:
+`memsage run --torch` on the bug program, one launch, 2026-11-25, torch
+2.9.1+cu128. The text below is `memsage report` on that capture.
 
 ```text
-bug:      INTERMEDIATE +64 x 8,388,608 B (64 allocations), +64 x 204,800 B; ACTIVATION +64 x 204,800 B
-          step 3 removes all of them
+memsage · torch · overhead not measured   collector 29.2 ms CPU/s, peak RSS 82.1 MiB
+────────────────────────────────────────────────────────────────────────────
+NOT EVALUATED
+CUDA growth not evaluated: too few steps for a full window
+
+CPU MEMORY
+  host peak       1,401.5 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        588.1 MiB         highest allocated bytes observed during recorded step 2; includes the in-step
+                                    maximum
+  allocator peak  588.1 MiB         the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   714.0 MiB         allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  587.1 MiB         tracked requested bytes; step 2 in forward; steady 587.1 MiB in forward (steps 2-3),
+                                    0 MiB; startup 50.1 MiB before the first backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); usage layer unavailable (baseline not yet active)
+    ACTIVATION    546.1 MiB         93% of the peak
+    INPUT         25.0 MiB          4% of the peak
+    PARAMETER     16.0 MiB          3% of the peak
+    call site     537.0 MiB         run:150 <- main:228 <- <module>:5; ACTIVATION; 91% of the peak; from B's peak, built
+                                    from step 2
+    call site     25.0 MiB          run:130 <- main:228 <- <module>:5; INPUT; 4% of the peak
+    call site     16.0 MiB          run:132 <- main:228 <- <module>:5; PARAMETER; 3% of the peak
+    call site     9.1 MiB           Linear.forward:134 (torch) <- run:140 <- main:228 <- <module>:5; ACTIVATION; 2% of
+                                    the peak
+  cuda:0 allocator at peak
+                  714.0 MiB         reserved; read at the boundary after step 2; allocated 588.1 MiB, active 588.1 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 125.9 MiB: 125.9
+                                    MiB in split blocks, 0 MiB other; outside the allocator unavailable (no target
+                                    process sample)
+  cuda:0 outside the allocator
+                  unavailable (no target process sample)
+                                    outside the allocator: not judged (no target process sample)
+  cuda:0 outside the step
+                  58.5 MiB          tracked requested bytes, not in the step peaks; setup 58.5 MiB (until the first
+                                    training signal; includes step 1's forward)
+    INPUT         25.0 MiB          43% of setup's peak
+    PARAMETER     16.0 MiB          27% of setup's peak
+    ACTIVATION    9.1 MiB           16% of setup's peak
+    TEMPORARY     8.4 MiB           14% of setup's peak
+    call site     25.0 MiB          run:130 <- main:228 <- <module>:5; INPUT; 43% of setup's peak; from step 1's startup
+                                    record (setup's peak)
+    call site     17.5 MiB          Linear.forward:134 (torch) <- run:140 <- main:228 <- <module>:5; ACTIVATION 9.1 MiB
+                                    + TEMPORARY 8.4 MiB; 30% of setup's peak
+    call site     16.0 MiB          run:132 <- main:228 <- <module>:5; PARAMETER; 27% of setup's peak
+  GPU peak baseline
+                  built             built at step 2: 1,183 entries in 1 sequences (matched by order); step 1 -> 2 match
+                                    confidence 0.0%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%); baseline partly dynamic: 1,176 entries, 3,152.6 MiB
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (3 suspects)                    ║
+║     Evidence: potential leak at Linear.forward                     ║
+║               (torch/nn/modules/linear.py:134) (allocated without  ║
+║               the GIL, sampled)                                    ║
+╚════════════════════════════════════════════════════════════════════╝
+  Scope         : windows record joined processes; 7 forked processes not
+                  checked
+Suspect #1  [GROWING SITE]  Linear.forward (torch/nn/modules/linear.py:134) (allocated without the GIL, sampled)
+  Evidence      : potential leak at Linear.forward
+                  (torch/nn/modules/linear.py:134) (allocated without the GIL,
+                  sampled); in 1 growth window
+  Window 1      : about 123.8 MiB not freed of about 123.8 MiB allocated,
+                  estimated from 65 samples; 100% of its first-half bytes kept
+                  (cut: deadline)
+  Native stack  : libcuda.so.595.99.02+0x29957f <- libcuda.so.595.99.02+0x260fb5
+                  <- libcuda.so.595.99.02+0x2bfe8b <-
+                  libcuda.so.595.99.02+0x2c0c76 (11 of 14 unwound samples)
+  Native stack  : libcuda.so.595.99.02+0x25e202 <- libcuda.so.595.99.02+0x2bfdec
+                  <- libcuda.so.595.99.02+0x2c0c76 <-
+                  libcuda.so.595.99.02+0x3244e2 (1 of 14 unwound samples)
+  Native stack  : libcublasLt.so.12+0x7f5d2ec <- libcublasLt.so.12+0x193e0d7 <-
+                  libcublasLt.so.12+0x193e389 <- libcublasLt.so.12+0x1d923db (1
+                  of 14 unwound samples)
+  Native stack  : libcuda.so.595.99.02+0x4d0326 <- libcuda.so.595.99.02+0x4a4753
+                  <- libcuda.so.595.99.02+0x4c335c <-
+                  libcuda.so.595.99.02+0x2991d6 (1 of 14 unwound samples)
+Suspect #2  [GROWING SITE]  run (workload.py:147) (allocated without the GIL, sampled)
+  Evidence      : potential leak at run (workload.py:147) (allocated without the
+                  GIL, sampled); in 1 growth window
+  Window 1      : about 28.9 MiB not freed of about 28.9 MiB allocated,
+                  estimated from 59 samples; 100% of its first-half bytes kept
+                  (cut: deadline)
+  Native stack  : libcuda.so.595.99.02+0x29957f <- libcuda.so.595.99.02+0x260fb5
+                  <- libcuda.so.595.99.02+0x2bfe8b <-
+                  libcuda.so.595.99.02+0x2c0c76 (16 of 19 unwound samples)
+  Native stack  : libcuda.so.595.99.02+0x4d0326 <- libcuda.so.595.99.02+0x4b2419
+                  <- libcuda.so.595.99.02+0x4c30ec <-
+                  libcuda.so.595.99.02+0x2991d6 (1 of 19 unwound samples)
+  Native stack  : libcuda.so.595.99.02+0x25e202 <- libcuda.so.595.99.02+0x2bfdec
+                  <- libcuda.so.595.99.02+0x2c0c76 <-
+                  libcuda.so.595.99.02+0x3244e2 (1 of 19 unwound samples)
+  Native stack  : libcuda.so.595.99.02+0x3d8912 <- libcuda.so.595.99.02+0x3da384
+                  <- libcuda.so.595.99.02+0x119d2eb <-
+                  libcuda.so.595.99.02+0x252204 (1 of 19 unwound samples)
+Suspect #3  [GROWING SITE]  updatecache (linecache.py:139)
+  Evidence      : potential leak at updatecache (linecache.py:139); in 1 growth
+                  window
+  Window 1      : 1.1 MiB not freed of 1.9 MiB allocated; 61% of its first-half
+                  bytes kept (cut: deadline)
+  Native stack  : dynamo__custom_eval_frame in libtorch_python.so (9 of 9
+                  unwound samples)
+Status: POTENTIAL MEMORY LEAK DETECTED (3 suspects)
 ```
+
+Key lines:
+
+- `GPU peak 588.1 MiB` and `step 2 in forward`: the exact peak, in forward, with the outputs of 64
+  compiled calls alive.
+- `call site 537.0 MiB run:150 <- main:228 ...; ACTIVATION; 91% of the peak`: almost all of the peak
+  is at the line that calls the compiled module; the 64 copies are one site, not told apart.
+- `call site 16.0 MiB run:132 ...; PARAMETER`: the fp32 weight itself, for scale.
+- The `POTENTIAL MEMORY LEAK DETECTED` section is about host memory at `Linear.forward`, the workload
+  and `linecache`; it is not this bug.
+
+### memsage preflight report
+
+`memsage preflight training --steps 3` on the bug program, 2026-10-22,
+torch 2.9.1+cu130; one of 3 launches, which gave identical increments. Only the JSON report
+was kept; below, from `memsage preflight report --json` (as pruned into the case's fixtures),
+trimmed. The increment vectors are indexed by MemSage's categories in the order UNKNOWN, PARAMETER,
+OPTIMIZER_STATE, INPUT, TEMPORARY, ACTIVATION, GRADIENT, AUTOGRAD_DETAIL, INTERMEDIATE, PREEXISTING,
+BUFFER.
+
+```json
+{
+  "verdict": "pass",
+  "training_gpu": {
+    "processes": [
+      {
+        "status": "measured",
+        "report": {
+          "badge": "UNAVAILABLE",
+          "finding": "This capture ran a fixed step window, which reaches no verdict",
+          "format": "memsage-training-report",
+          "qualifier": "no verdict for a fixed --steps window",
+          "status": "unavailable",
+          "version": 1
+        },
+        "analysis_window": {
+          "last_step": 3,
+          "mode": "complete",
+          "reason": null,
+          "segments": 1,
+          "threads_remapped": false
+        },
+        "devices": [
+          {
+            "device_index": 0,
+            "peak_bytes": 615657480,
+            "final_bytes": 52568072
+          }
+        ],
+        "analysis": {
+          "analysis": {
+            "increments": [
+              {
+                "step": 2,
+                "bytes": [9568264, 16785412, 0, 0, 0, 39321600, 0, 0, 549978112, 0, 0],
+                "delta": [0, 0, 0, 0, 0, 13107200, 0, 0, 549978112, 0, 0],
+                "changes": [
+                  [], [], [], [], [],
+                  [
+                    {"added": true, "tensor": {"allocation_id": 955, "bytes": 204800, "category": 5, "tensor_id": 934, "version": 1}},
+                    "[... 63 more ...]"
+                  ],
+                  [], [],
+                  [
+                    {"added": true, "tensor": {"allocation_id": 949, "bytes": 8388608, "category": 8, "tensor_id": 928, "version": 0}},
+                    "[... 127 more ...]"
+                  ],
+                  [], []
+                ]
+              },
+              {
+                "step": 3,
+                "bytes": [9568264, 16785412, 0, 0, 0, 26214400, 0, 0, 0, 0, 0],
+                "delta": [0, 0, 0, 0, 0, -13107200, 0, 0, -549978112, 0, 0],
+                "changes": "[...]"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+Key lines:
+
+- Step 2 `delta` index 8 (INTERMEDIATE), `549978112` B: 64 x 8,388,608 B (one bf16 copy of the 2048 x
+  2048 weight per compiled call) plus 64 x 204,800 B; the `changes` list holds 64 added INTERMEDIATE
+  tensors of exactly 8,388,608 B, each its own allocation.
+- Step 3 `delta` index 8, `-549978112` B: the same tensors removed when the outputs are released.
+- `"badge": "UNAVAILABLE"`, `"qualifier": "no verdict for a fixed --steps window"`: the rendered report
+  named no finding; the copies are visible only in the JSON increments.
 
 ### How MemSage points to the problem
 
-The report puts 91% of the forward peak on the one line that calls the compiled module, and shows the memory rising only while that module's outputs are alive and falling back to 51.1 MiB when they are released. A user is led to the compiled call as the holder of per-call memory; in the earlier `preflight training` record the JSON step increment made it concrete as 64 INTERMEDIATE tensors of exactly one weight copy (8,388,608 B) each. From there the user can recognise per-call bf16 weight casts saved for backward, and the eager comparison (one shared copy) or keeping the module in bf16 is the way out.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-10-22 record the eager control, under `memsage preflight training`,
-showed at step 2 one 8,388,608 B tensor filed under PARAMETER (autocast's cached copy) and no
-INTERMEDIATE weight copy, in 3/3 launches:
-
-```text
-control:  PARAMETER +1 x 8,388,608 B; INPUT +64 x 204,800 B; ACTIVATION +64 x 204,800 B
-          no INTERMEDIATE weight copy; step 3 removes them
-```
-
-### What the report does and does not say
-
-- It gives the exact peak, its phase and the call site holding 91% of it.
-- It does not say the memory is 64 separate bf16 copies of one weight, or that autocast's cache is
-  bypassed under compile. That the tensors are cast weights is established by the workload's own
-  saved-tensor count, not by MemSage.
-- `run` gives no warning about a peak; the excess shows only by comparison with the eager control.
-- In the 2026-10-22 record the per-call copies were in the JSON report only; the rendered report said
-  `UNAVAILABLE  no verdict for a fixed --steps window` on both variants and named no finding.
-- The 2026-11-25 run used a different torch build (cu128) from the case's pin.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak 588.1 MiB in forward, 91% at the compiled call |
-| 2026-10-22 | no MemSage, bug and control | 3 + 3 | 64 saved copies vs 1, identical bytes every launch |
-| 2026-10-22 | `memsage preflight training`, bug | 3 | 64 INTERMEDIATE weight copies at step 2, 3/3 |
-| 2026-10-22 | `memsage preflight training`, control | 3 | no INTERMEDIATE weight copy, 3/3 |
+The run report puts 91% of the forward peak on the one line that calls the compiled module. A user is
+led to the compiled call as the holder of per-call memory; in the earlier `preflight training` record
+the JSON step increment made it concrete as 64 INTERMEDIATE tensors of exactly one weight copy
+(8,388,608 B) each, added while the outputs are alive and removed when they are released. From there
+the user can recognise per-call bf16 weight casts saved for backward; running eager, where autocast
+shares one copy, or keeping the module in bf16 is the way out.

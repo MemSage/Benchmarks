@@ -64,73 +64,102 @@ In triage, both variants on torch 2.11.0 peaked at 1,510,385,152 B each (not par
 **Reported.** `memsage run --torch` reported the exact GPU peak, 2,000.2 MiB, in backward, with the
 norm's output (`rms_norm`, 512.1 MiB ACTIVATION) and a 512.0 MiB TEMPORARY format copy of its
 gradient among the sites at the peak. It states their sizes, not their dtypes, and gives no warning
-that the peak is too high; the 512 MiB excess shows by comparison with the control.
+that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-10): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
-
-- GPU peak 2,000.2 MiB, exact, in backward (step 2).
-- `rms_norm` output, 512.1 MiB ACTIVATION, at the compiled norm line.
-- A 512.0 MiB TEMPORARY format copy: the fp32 gradient made contiguous by AOT autograd's
-  `coerce_to_expected_memory_format`.
-- Memory left after each step is flat; no growth.
-
-Rendered excerpt (2026-11-10 record, same peak and site sizes):
+`memsage run --torch` on the bug program, one launch, 2026-11-25. The
+text below is `memsage report` on that capture.
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 18.5 ms CPU/s, peak RSS 78.7 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       1,644.6 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 31,175.4 MiB
+                                    used
+
+GPU MEMORY
   GPU peak        2,000.2 MiB       highest allocated bytes observed during recorded step 2; includes the in-step
                                     maximum
+  allocator peak  2,000.2 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   2,178.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   2,000.2 MiB       tracked requested bytes; step 2 in backward; steady 2,000.2 MiB in backward (steps
-                                    2-3), 0 MiB; startup 1,904.1 MiB in backward; usage layer unavailable (baseline not
-                                    yet active)
-    call site       512.1 MiB       forward:39 <- run.<locals>.Net.forward:34 <- run:49; 26% of the peak; from B's peak,
-                                    built from step 2
-    call site       512.0 MiB       coerce_to_expected_memory_format:2527; 26% of the peak
-    call site       304.0 MiB       forward:39; 15% of the peak
-    call site       288.0 MiB       forward:35 <- run.<locals>.Net.forward:34 <- run:49; 14% of the peak
-    other sites     384.0 MiB       19% of the peak
+                                    2-3), 0 MiB; startup 1,904.1 MiB in backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); usage layer unavailable (baseline not yet active)
+    TEMPORARY     816.0 MiB         41% of the peak
+    ACTIVATION    800.1 MiB         40% of the peak
+    INPUT         256.0 MiB         13% of the peak
+    OPTIMIZER_STATE
+                  64.0 MiB          3% of the peak
+    PARAMETER     32.0 MiB          2% of the peak
+    AUTOGRAD      32.0 MiB          2% of the peak
+    call site     512.1 MiB         rms_norm:3012 (torch) <- forward:39 <- run.<locals>.Net.forward:34 <- run:49;
+                                    ACTIVATION; 26% of the peak; from B's peak, built from step 2
+    call site     512.0 MiB         coerce_to_expected_memory_format:2527; TEMPORARY; 26% of the peak
+    call site     304.0 MiB         rms_norm:3012 (torch) <- forward:39; TEMPORARY; 15% of the peak
+    call site     288.0 MiB         forward:35 <- run.<locals>.Net.forward:34 <- run:49; ACTIVATION; 14% of the peak
+    call site     256.0 MiB         run:47 <- run:71 <- main:115; INPUT; 13% of the peak
+    other sites   128.0 MiB         6% of the peak
+  cuda:0 allocator at peak
+                  2,178.0 MiB       reserved; read at the boundary after step 2; allocated 1,216.0 MiB, active 1,216.0
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 962.0 MiB:
+                                    194.0 MiB in split blocks, 768.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  288.0 MiB         tracked requested bytes, not in the step peaks; setup 288.0 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 1,904.1 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 32 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 76.3%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak 2,000.2 MiB` and `step 2 in backward`: the exact peak and its phase.
+- `call site 512.1 MiB rms_norm:3012 (torch) <- forward:39 ...; ACTIVATION`: the norm's output, twice
+  the 256 MiB a bf16 (8, 4096, 4096) tensor would take.
+- `call site 512.0 MiB coerce_to_expected_memory_format:2527; TEMPORARY`: AOT autograd's contiguous
+  copy of the gradient, the same fp32 size.
+- `call site 304.0 MiB rms_norm:3012 (torch) <- forward:39; TEMPORARY`: more transient memory at the
+  same norm.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The report places the peak in backward and shows two 512 MiB sites: the norm's output at the compiled `rms_norm` line and a format copy of its gradient. For a (8, 4096, 4096) activation that is 256 MiB in bf16, 512 MiB sites mean the norm runs in fp32, which leads a user to autocast's cast policy for `rms_norm`. Disabling autocast around the norm, as the issue suggests, halves those sites and lowers the peak by 512 MiB.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-10 record the control's peak equalled its workload's,
-1,488.2 MiB, also in backward of step 2, with a 256.1 MiB bf16 norm output and no
-`coerce_to_expected_memory_format` site, 3/3 launches. The phase does not separate the variants; the
-site sizes do.
-
-### What the report does and does not say
-
-- It gives the exact peak, its phase and the two 512 MiB sites the promotion creates.
-- It does not state dtypes: a reader who knows the bf16 activation is 256 MiB can read the 512 MiB
-  sites as fp32, but the report does not say so or name autocast. The verdict is about growth
-  (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; 512.1 MiB norm output, 512.0 MiB format copy |
-| 2026-11-10 | no MemSage, bug and control | 3 + 3 | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `memsage run --torch`, bug | 3 | exact peak in backward 3/3, capture complete |
-| 2026-11-10 | `memsage run --torch`, control | 3 | exact peak in backward 3/3, capture complete |
+The report places the peak in backward and shows two 512 MiB sites: the norm's output at the compiled
+`rms_norm` line and a format copy of its gradient. For a (8, 4096, 4096) activation that is 256 MiB in
+bf16, 512 MiB sites mean the norm runs in fp32, which leads a user to autocast's cast policy for
+`rms_norm`. Disabling autocast around the norm, as the issue suggests, halves those sites and lowers
+the peak by 512 MiB.

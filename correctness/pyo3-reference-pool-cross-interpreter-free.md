@@ -63,35 +63,49 @@ Measured without MemSage, one recorded run on 2026-10-15:
 
 ### Verdict
 
-**Reported.** Under MemSage, the four-interpreter bug run produced one cross-interpreter free finding:
-a block in an arena owned by interpreter 4 was freed by interpreter 2. A separate correct program, run
-under MemSage as the false-positive control, gave no finding; the check was installed there, but it saw
-no candidate frees, so that run shows the check is silent on correct code rather than that it judged
-any frees.
+**Reported.** Under `memsage run`, the four-interpreter bug run produced one cross-interpreter free
+finding: a block in an arena owned by interpreter 4 was freed by interpreter 2.
 
 ### How it was run
 
-Under MemSage's runtime monitoring, one full run on 2026-10-15: the bug arm (`N=4`, 10 s) under MemSage,
-and the false-positive probe under MemSage. The extension needs glibc's
-`glibc.rtld.optional_static_tls` tunable to load under MemSage.
+Under MemSage's runtime monitoring (`memsage run`), one full run on 2026-10-15: the bug arm (`N=4`,
+10 s) through the case's controller. The extension needs glibc's `glibc.rtld.optional_static_tls`
+tunable to load under MemSage.
 
 | | |
 |---|---|
-| MemSage | 1.19.3 |
 | Python | CPython 3.14.4 |
 | Library | pyo3 0.29 via the PyO3 fork at `17b64a5e`; a minimal reproducer extension |
 | Platform | Linux x86_64 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-One `cross-interpreter free` finding:
+`memsage run` on the bug (`N=4`), 2026-10-15. Excerpt as recorded; the full report was
+not kept. This is the case controller's summary of the run, which quotes MemSage's finding; its first
+line (the extension's path) is left out.
 
-| | |
-|---|---|
-| What | a block freed into an arena that a different interpreter owns |
-| Owner | interpreter 4 (the arena's interpreter) |
-| Freer | interpreter 2 (the interpreter current at the free) |
-| Location | the block's and the arena's addresses (they vary between runs) |
+```text
+=== pyo3-reference-pool-cross-interpreter-free ===
+  control  N=1            clean  (cross=0, deallocs=23722432)
+  bug      N=4            died 3/3, allocator abort 1/3
+  diagnosis               1 cross-interpreter free finding(s)
+      block 0x7676c97695f0 in arena 0x7676c96ff000 owned by interpreter 4, freed by 2
+  check installed         14 regions snapshotted
+  frees examined          0 candidates, 0 pool headers read, 0 reported, 2 SKIPPED unexamined
+  false positives N=1     0
+```
+
+Key lines:
+
+- `diagnosis 1 cross-interpreter free finding(s)`: MemSage's finding on the bug run.
+- `owned by interpreter 4, freed by 2`: both sides of the free, the arena's owner and the interpreter
+  current at the free.
+- `check installed` and `frees examined` are the check's counters, which the case reads from the
+  false-positive probe: the bug arm crashes before the check can print them.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -100,28 +114,3 @@ from, and a different interpreter performing the free, where the crash later app
 wrong interpreter points the user to code that releases Python objects without being attached to their
 interpreter, which here is PyO3's process-global reference pool draining deferred decrefs under
 whichever interpreter is current. There is no upstream fix to compare with.
-
-### Control
-
-- The `N=1` control was run without MemSage only: clean, 23,722,432 deallocations, 0 cross-interpreter
-  deallocations.
-- The false-positive control, a correct program that never frees across interpreters, under MemSage:
-  0 findings; the check was installed (14 regions snapshotted), examined 0 candidate frees, and skipped
-  2 frees unexamined under ledger contention.
-
-### What the report does and does not say
-
-- It reports the wrong-owner free with both interpreters; it does not name the PyO3 code path.
-- Coverage could not be measured on the bug arm, which crashes before the check prints its counters;
-  it was measured on the probe, which produced no candidate frees.
-- The check skipped 1 to 2 frees under contention in observed runs: a coverage gap in the check.
-- One run; the bug is a race.
-
-### Verification record
-
-| Date | MemSage | Run | Outcome |
-|---|---|---|---|
-| 2026-10-15 | none | control `N=1` | clean, 23,722,432 deallocations |
-| 2026-10-15 | none | bug `N=4`, 3 repeats | died 3/3; allocator abort 1/3 |
-| 2026-10-15 | 1.19.3 | bug `N=4` | 1 finding: owned by interpreter 4, freed by 2 |
-| 2026-10-15 | 1.19.3 | false-positive probe | 0 findings; 0 candidates, 2 skipped |

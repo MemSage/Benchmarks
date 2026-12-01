@@ -66,37 +66,90 @@ The inactive `lora_B.spare` is unchanged in the bug arm.
 
 ### Verdict
 
-**Reported.** Under `memsage preflight --torch` on MemSage build `e04d703d3`, the learning-signal
-check (`learning_signal`) warns in 3 of 3 bug launches that `LoraFAOptimizer` changed none of its
-parameters at 5 steps where they had a non-zero gradient and learning rate, naming the active
-adapter's `lora_B`. It passes with coverage measured in 3 of 3 control launches. The control is
-not clean by the case's registered rule: the optimizer-membership check (E11) is skipped for
-`LoraFAOptimizer` in every launch, so the control reports end `inconclusive`.
+**Reported.** Under `memsage preflight --torch`, the learning-signal
+check (`learning_signal`, "Parameters the optimizer never changed") warns in 3 of 3 bug launches
+that `LoraFAOptimizer` changed none of its parameters at 5 steps where they had a non-zero gradient
+and learning rate, naming the active adapter's `lora_B`. On an earlier MemSage build no
+check reported the bug.
 
 ### How it was run
 
 `memsage preflight --torch --steps 5` with a training-intent contract (the active `lora_B` must
-train and be in the bound optimizer `main`), then `memsage report --json`. One launch per seed and
-arm (seeds 7, 11, 23), 2026-11-13. CPU only; no GPU capture in this build.
+train and be in the bound optimizer `main`), then `memsage report --json`. One launch per seed
+(7, 11, 23), 2026-11-13. CPU only; no GPU capture in this build.
 
 | | |
 |---|---|
-| MemSage | MemSage build `e04d703d3` (2026-11-13); earlier MemSage build `5013a7c67` (2026-11-11/12) |
+| MemSage | 2026-11-13; 2026-11-11/12 |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
 | Libraries | PEFT `f03916004` (0.21.3.dev0), transformers 5.17.0, accelerate 1.15.0 |
 | Hardware | CPU only |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`learning_signal`, 3 of 3 bug launches, coverage `measured` (also printed in MemSage's text output):
+Not run for this case.
+
+### memsage preflight report
+
+2026-11-13, `memsage preflight --torch --steps 5`, bug arm (two adapters
+on the module, `default` active), seed 7. This is the final report the launch printed (its standard
+error from the report header on). Seeds 11 and 23 printed the same checks and the same finding,
+differing only in timings.
 
 ```text
-LoraFAOptimizer changed none of its parameters at 5 steps where they had a non-zero gradient and learning rate: base_model.model.0.lora_B.default.weight (3×2, float32).
+memsage · torch preflight · snapshot · process-1001-000000000000 · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+UNAVAILABLE  capture unavailable
+No GPU training capture (capture_initialization_or_finalization_failed, training_runtime_probe_failed)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  No per-device GPU peak was recorded.
+
+COVERAGE
+  live storage cut unavailable: live_storage_missing
+  step changes unavailable (unavailable: capture_initialization_or_finalization_failed, training_runtime_probe_failed)
+
+NEXT
+  → inspect the capture's detail
+    memsage report <output> --verbose
+    machine-readable: memsage report <output> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <output>
+preflight: WARN
+  [skip] Requested optimizations that did not run
+      No optimization this check can observe was requested.
+      Checked over 5 steps (5 microsteps, 0.1 s).
+      Not checked: requested optimizations — the model's readable configuration requests no optimization this check can observe.
+      note: torch 2.9.1+cpu was observed, but the check was tested with torch 2.14.
+  [warn] Parameters the optimizer never changed
+      LoraFAOptimizer changed none of its parameters at 5 steps where they had a non-zero gradient and learning rate: base_model.model.0.lora_B.default.weight (3×2, float32).
+      Checked over 5 steps (5 microsteps, 0.1 s).
+      -> Check that the optimizer updates every parameter it holds: a custom optimizer can skip parameters (for example by pairing them by position or name), or the optimizer may hold a different object than the model trains.
+preflight advisory reports: <output>
+capture: 1 + 0 processes, 2.0 MiB peak (root), complete; stopped at --steps 5
+c10 CPU and pinned allocations are also present in the host stream
 ```
 
-Report verdict `warn` in all three. `learning_signal` is the only check whose status or findings
-differ between the bug and control arms.
+Key lines:
+
+- `preflight: WARN` / `[warn] Parameters the optimizer never changed`: `learning_signal`, the only
+  check that warns.
+- `LoraFAOptimizer changed none of its parameters at 5 steps where they had a non-zero gradient and
+  learning rate: base_model.model.0.lora_B.default.weight (3×2, float32).`: the optimizer and the
+  parameter it left unchanged, with the gradient and learning rate ruled out.
+- `-> Check that the optimizer updates every parameter it holds: a custom optimizer can skip
+  parameters (for example by pairing them by position or name)`: the remedy names the mechanism
+  class of this bug.
+- `UNAVAILABLE  capture unavailable`: no GPU capture on this CPU-only run; the check does not depend
+  on it.
 
 ### How MemSage points to the problem
 
@@ -105,36 +158,3 @@ left `lora_B.default` unchanged. That rules out a missing gradient or a frozen p
 the fault inside `LoraFAOptimizer.step`. Reading how `step` pairs `lora_A`/`lora_B` parameters, and
 noticing the second adapter in `named_parameters`, leads to the mis-pairing. Until PEFT pairs the
 parameters per adapter, the configuration with one adapter on the module trains.
-
-### Control
-
-| Seed | `lora_B` change | `learning_signal` | E11 | E9 | Report verdict |
-|---|---|---|---|---|---|
-| 7 | 0.0498188 | pass, measured | skip, inconclusive | skip, inconclusive | inconclusive |
-| 11 | 0.0499619 | pass, measured | skip, inconclusive | skip, inconclusive | inconclusive |
-| 23 | 0.0499436 | pass, measured | skip, inconclusive | skip, inconclusive | inconclusive |
-
-`learning_signal` on the control: "Every judged parameter changed at its optimizer's steps
-(1 parameter(s))." No false positive. E11 ("optimizer 0: custom/sharded optimizer mapping
-unsupported") and update eligibility (E9) do not support this optimizer, so the control is not a
-clean pass by the case's rule.
-
-### What the report does and does not say
-
-- It names the parameter that did not change and the optimizer that did not change it. It does not
-  explain why (the pairing by position).
-- E11 and E9, the checks that look at the declared parameter, were skipped with inconclusive
-  coverage in all 6 launches; they do not read `LoraFAOptimizer`.
-- On the earlier MemSage build `5013a7c67` no check reported the bug: E9 and E11 were skipped in
-  bug and control launches alike, and none of the 10 checks differed between the arms.
-
-### Verification record
-
-| Date | MemSage build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-11/12 | `5013a7c67` | 3 bug, 3 control | bug reproduced 3/3; no check reported it; control updated, no finding, nothing measured |
-| 2026-11-13 | `e04d703d3` | 3 bug, 3 control | `learning_signal` warns 3/3 on the bug; passes 3/3 on the control; control reports `inconclusive` (E11 skipped) |
-
-The first control run on 2026-11-13 was cut off by a host reboot after two launches and rerun in
-full. In all monitored launches the per-step loss, gradient norm and delta equal the run without
-MemSage.

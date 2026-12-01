@@ -74,81 +74,104 @@ Difference at the peak: 1,157,627,904 B (1,104.0 MiB).
 
 **Reported.** `memsage run --torch` measured the exact peak, 2,939.4 MiB, placed it in backward, and
 named the ZeRO-3 gather as its largest call site: `NoGatherHandle.__init__:74 <- _no_gather_coalesced:913`,
-1,536.0 MiB. That is where a gather of offloaded ZeRO-3 parameters allocates the full GPU tensors, so
-the report shows the kept parameters and who holds them. It gives no warning: one run does not show
-that a peak is too high; the 1,104 MiB of waste is established against the PR #8482 control.
+1,536.0 MiB, 52% of the peak. That is where a gather of offloaded ZeRO-3 parameters allocates the full
+GPU tensors, so the report shows the kept parameters and who allocated them. It raises no finding
+(`NO SUSTAINED GROWTH`) and does not say the memory should have been released.
 
 ### How it was run
 
-`memsage run --torch` on the bug, one launch, 2026-11-25. An earlier verification on 2026-11-10 with an
-older build ran the bug and the control three times each.
+`memsage run --torch` on the bug, one launch, 2026-11-25, then `memsage report` on the capture.
+`memsage preflight` was not run. An earlier verification on 2026-11-10 (three
+launches) gave the same peak in backward, with the same gather site at 1,472.0 MiB.
 
-| | 2026-11-25 run | 2026-11-10 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis) | `95c86a8d` (1.0.0, MemScope analysis) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
-| Libraries | DeepSpeed 0.19.9, Triton 3.8.0 | DeepSpeed 0.19.9, Triton 3.8.0 |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | NVIDIA RTX PRO 4500 Blackwell, 32 GB |
+| | |
+|---|---|
+| MemSage build | MemScope analysis |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | DeepSpeed 0.19.9, Triton 3.8.0 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-2026-11-25 (build `30fe9325`): exact peak 2,939.4 MiB in backward; largest site
-`NoGatherHandle.__init__:74 <- _no_gather_coalesced:913`, 1,536.0 MiB.
-
-The 2026-11-10 rendered report (build `95c86a8d`, excerpt), where the same site held 1,472.0 MiB
-(the frozen MLP weights of 23 of the 24 blocks, 64 MiB each):
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 20.6 ms CPU/s, peak RSS 79.1 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
 No sustained CUDA growth over steps 3-8
-  GPU peak        2,939.4 MiB       highest allocated bytes observed during recorded step 2; includes the in-step
+
+CPU MEMORY
+  host peak       3,989.7 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        2,939.4 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  2,939.4 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   3,378.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
-                  2,939.1 MiB       tracked requested bytes; step 2 in backward; steady 2,939.1 MiB in backward (steps
-                                    2-3), 0 MiB; startup 2,938.3 MiB in backward; usage layer unavailable (baseline not
-                                    yet active)
-    call site     1,472.0 MiB       NoGatherHandle.__init__:74 <- _no_gather_coalesced:913 <-
-                                    Init._convert_to_deepspeed_param.<loca; 50% of the peak; from B's peak, built from
-                                    step 2
+                  2,938.3 MiB       tracked requested bytes; step 1 in backward; steady 2,939.1 MiB in backward (steps
+                                    2-3), -0.8 MiB; startup 2,938.3 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
+    AUTOGRAD      1,504.0 MiB       51% of the peak
+    ACTIVATION    1,353.9 MiB       46% of the peak
+    INTERMEDIATE  80.0 MiB          3% of the peak
+    call site     1,536.0 MiB       NoGatherHandle.__init__:74 <- _no_gather_coalesced:913 <-
+                                    Init._convert_to_deepspeed_param.<loca; AUTOGRAD 1,472.0 MiB + ACTIVATION 64.0 MiB;
+                                    52% of the peak; from step 1's startup peak
     call site     953.7 MiB         DeepSpeedZeroOptimizer_Stage3._setup_for_real_optimizer:782 <-
-                                    DeepSpeedZeroOptimizer_Stage3.__i; 32% of the peak
+                                    DeepSpeedZeroOptimizer_Stage3.__i; ACTIVATION; 32% of the peak
     call site     160.0 MiB         LinearFunctionForZeroStage3.forward:92 <- zero3_linear_wrap:149 <-
-                                    build_model.<locals>.MLP.forw; 5% of the peak
+                                    build_model.<locals>.MLP.forw; ACTIVATION; 5% of the peak
     call site     128.0 MiB         build_model.<locals>.MLP.forward:104 <- build_model.<locals>.Block.inner:115 <-
-                                    LinearFunctionFo; 4% of the peak
-    call site     32.0 MiB          LinearFunctionForZeroStage3.backward:126; 1% of the peak
-    other sites   193.4 MiB         7% of the peak
+                                    LinearFunctionFo; ACTIVATION; 4% of the peak
+    call site     112.0 MiB         LinearFunctionForZeroStage3.backward:126; INTERMEDIATE 80.0 MiB + AUTOGRAD 32.0 MiB;
+                                    4% of the peak
+    other sites   48.6 MiB          2% of the peak
+  cuda:0 allocator at peak
+                  3,378.0 MiB       reserved; read at the boundary after step 1; allocated 1,035.7 MiB, active 1,035.7
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 2,342.3 MiB:
+                                    50.3 MiB in split blocks, 2,292.0 MiB other; outside the PyTorch allocator ~876.0
+                                    MiB (target-process NVML, sampled 0.2 s later)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  1,546.2 MiB       tracked requested bytes, not in the step peaks; setup 1,546.2 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 275.4 MiB of
+                                    reserved memory gained while it was open was not allocated (275.4 MiB free cache;
+                                    reserved 0 MiB -> 1,662.0 MiB, live back to 1,386.3 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 2,938.3 MiB,
+                                    is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 1,355 entries in 7 sequences (matched by order); step 1 -> 2 match
+                                    confidence 85.5%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%); baseline partly dynamic: 6 entries, 0.011 MiB
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak        2,939.4 MiB`: the exact peak.
+- `step 1 in backward`: the peak is in backward, when each module's gathered parameters should already have been released after use.
+- `call site     1,536.0 MiB       NoGatherHandle.__init__:74 <- _no_gather_coalesced:913`: the ZeRO-3 parameter gather, 52% of the peak; its `AUTOGRAD 1,472.0 MiB` part is the frozen MLP weights of 23 of the 24 blocks, 64 MiB each.
+- `call site     953.7 MiB         DeepSpeedZeroOptimizer_Stage3._setup_for_real_optimizer:782`: the optimizer's own buffers, expected; the gather is the outlier.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The report shows that, at the backward peak, the largest single holder is the ZeRO-3 parameter
+The report shows that, at the backward peak, the largest single site is the ZeRO-3 parameter
 gather (`NoGatherHandle.__init__`), about half of the peak. Gathered parameters should be released
 after each module's backward, so a user sees that the release is not happening and is led to
 DeepSpeed's release accounting for modules that run more than once under checkpointing, the
 `ds_grads_remaining` counter that PR #8482 fixes.
-
-### Control
-
-Not rerun on 2026-11-25. On 2026-11-10 (build `95c86a8d`, 3 launches) MemSage reported the control's
-peak exactly, 1,835.4 MiB (1,835.1 MiB tracked by phase), also in backward of step 2. Its largest site
-was the optimizer setup, `_setup_for_real_optimizer:782`, 953.7 MiB (52%); the gather site was below
-the listed sites. Neither report names a finding; both carry `NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- It shows the exact peak, its phase, and that the largest share is the ZeRO-3 gather.
-- It does not say that these parameters should already have been released, or that the release is
-  skipped because of the miscounted `ds_grads_remaining`.
-- Both variants peak in backward, so the phase does not separate them; the 1,104 MiB difference shows
-  only by comparing the bug's report with the control's.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-10 | `95c86a8d` | bug and control without MemSage, 3 each | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `95c86a8d` | bug under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-10 | `95c86a8d` | control under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak in backward; gather site 1,536.0 MiB |

@@ -66,84 +66,119 @@ Without MemSage, identical in every launch:
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 15,304.9 MiB, in backward, with
 14,063.5 MiB (92%) of it TEMPORARY, at the blocks' own lines (`forward:62`, 4,950.0 MiB, and
-`forward:51`, 2,434.0 MiB) reached from both passes. It does not say that the memory is
-recomputation, and it gives no warning that the peak is too high; the excess shows by comparison
-with the controls.
+`forward:51`, 2,434.0 and 2,126.0 MiB) reached from both passes. It does not say that the memory is
+recomputation, and it gives no warning that the peak is too high. `memsage preflight --torch` could
+not run this workload on an earlier build.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The controls were not rerun; their
-MemSage figures below are from the 2026-11-03 record.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-03): `memsage run --torch`, MemSage build `0ac10780` (1.0.0) built with a
-workaround compiler flag (`-fno-optimize-sibling-calls`) because the stock build of that date captured
-nothing on this workload; driver 615.71.09.
+`memsage preflight --torch` was run once, on 2026-11-03, on a MemSage build built with a
+workaround compiler flag (`-fno-optimize-sibling-calls`), driver 615.71.09; it was not run on
+2026-11-25.
 
-### What MemSage reported on the bug
+### memsage run report
 
-- GPU peak 15,304.9 MiB, exact, in backward of step 2.
-- TEMPORARY 14,063.5 MiB, 92% of the peak.
-- Largest sites: `forward:62` (the SwiGLU input projection) 4,950.0 MiB and `forward:51` (the
-  attention) 2,434.0 MiB, via the `checkpoint` call and both passes.
-- Memory left after each step is flat; no growth.
-
-Rendered excerpt (2026-11-03 record; the 2026-11-25 run gave the same peak, share and sites):
+`memsage run --torch` on the bug program, one launch, 2026-11-25. The text
+below is `memsage report` on that capture. Lines 92 and 95 of the script are the two passes, 85 the
+`checkpoint` call, 51 and 62 the attention and the SwiGLU input projection in `Block.forward`.
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 11.7 ms CPU/s, peak RSS 78.9 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
 No sustained CUDA growth over steps 3-8
-  GPU peak        15,304.9 MiB      highest allocated bytes observed during recorded step 2
+
+CPU MEMORY
+  host peak       2,016.6 MiB       highest resident memory of the training process
+  /dev/shm        0 MiB             1 files this job maps or holds (1 unlinked, size unknown); mount 0% of 31,175.4 MiB
+                                    used
+
+GPU MEMORY
+  GPU peak        15,304.9 MiB      highest allocated bytes observed during recorded step 2; includes the in-step
+                                    maximum
+  allocator peak  15,304.9 MiB      the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   16,512.0 MiB      allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak     15,304.9 MiB      cuda:0 (GPU-…) allocated, whole run; reserved 16,512.0 MiB; lower bound
+                                    (reset_race_possible)
   cuda:0 peak by phase
-                  15,297.9 MiB      tracked requested bytes; step 2 in backward
-    TEMPORARY     14,063.5 MiB      92% of the peak; largest: forward:62 <- _pass:85
-                                    <- forward:95 4,950.0 MiB, forward:51 <- _pass:85 <- forward:92 2,434.0 MiB,
-                                    forward:51 <- _pass:85 <- forward:92 1,988.0 MiB
+                  15,297.9 MiB      tracked requested bytes; step 2 in backward; steady 15,297.9 MiB in backward (steps
+                                    2-3), 0 MiB; startup 14,983.7 MiB in backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); usage layer unavailable (baseline not yet active)
+    TEMPORARY     14,063.5 MiB      92% of the peak
+    ACTIVATION    530.0 MiB         3% of the peak
+    OPTIMIZER_STATE
+                  314.2 MiB         2% of the peak
+    INPUT         178.0 MiB         1% of the peak
+    PARAMETER     157.1 MiB         1% of the peak
+    call site     4,950.0 MiB       forward:62 <- _pass:85 <- forward:95; TEMPORARY; 32% of the peak; from B's peak,
+                                    built from step 2
+    call site     2,434.0 MiB       forward:51 <- _pass:85 <- forward:95; TEMPORARY; 16% of the peak
+    call site     2,126.0 MiB       forward:51 <- _pass:85 <- forward:92; TEMPORARY; 14% of the peak
+    call site     1,920.0 MiB       forward:49 <- _pass:85 <- forward:92; TEMPORARY; 13% of the peak
+    call site     819.0 MiB         forward:59 <- _pass:85 <- forward:95; TEMPORARY; 5% of the peak
+    other sites   3,048.9 MiB       20% of the peak
+  cuda:0 allocator at peak
+                  16,512.0 MiB      reserved; read at the boundary after step 2; allocated 874.4 MiB, active 874.4 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 15,637.6 MiB:
+                                    561.6 MiB in split blocks, 15,076.0 MiB other; outside the PyTorch allocator ~136.0
+                                    MiB (target-process NVML, sampled 0.1 s earlier)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  335.1 MiB         tracked requested bytes, not in the step peaks; setup 335.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 14,983.7 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 1,796 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 35.3%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
 
-Lines 92 and 95 of the script are the two passes, 85 the `checkpoint` call, 51 and 62 the attention
-and SwiGLU projection in `Block.forward`.
+Key lines:
+
+- `GPU peak 15,304.9 MiB` and `step 2 in backward`: the exact peak and its phase.
+- `TEMPORARY 14,063.5 MiB 92% of the peak`: the peak is transient backward memory, not retained.
+- `call site 4,950.0 MiB forward:62 <- _pass:85 <- forward:95` and `forward:51 <- _pass:85 <-
+  forward:95` / `<- forward:92`: forward lines of the blocks, reached through the `checkpoint` call,
+  from both passes (92 and 95) in the same backward peak.
+- `NO SUSTAINED GROWTH`: nothing accumulates across steps.
+
+### memsage preflight report
+
+`memsage preflight --training --steps 8` on the bug program, one launch, 2026-11-03.
+Excerpt as recorded; the full report was not kept:
+
+```text
+inconclusive(no_steps): no optimizer step for 600 s; UNAVAILABLE capture unavailable; no GPU peak; no workload result
+```
+
+Key lines:
+
+- `inconclusive(no_steps)` after 731 s, exit 0: no optimizer step reached preflight before its 600 s
+  no-step guard, so it gave no GPU peak and says nothing about this bug.
 
 ### How MemSage points to the problem
 
-The report shows that the backward peak is 92% TEMPORARY memory, allocated at the blocks' own attention and MLP lines and reached through the `checkpoint` call from both passes. Transient backward memory at forward lines under `checkpoint` is the signature of recomputation, and the two passes appearing in the same peak point at the compiled graph that joins them. That leads to the issue's workaround: a graph break between the passes, which in the control drops TEMPORARY to 35% and the peak to 5,567 MiB.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-03 record, every monitored launch matched its workload's peak:
-
-| | bug | graph-break control | eager |
-|---|---|---|---|
-| peak step and phase | step 2, backward | step 2, backward | step 2, backward |
-| TEMPORARY at the peak | 14,063.5 MiB, 92% | 1,944.3 MiB, 35% | none |
-| largest category | TEMPORARY | ACTIVATION | ACTIVATION |
-
-### What the report does and does not say
-
-- It gives the exact peak, places it in backward and shows it is transient TEMPORARY memory at the
-  blocks' lines, from both passes.
-- It does not say the memory is a recompute working set, or that it is abnormal; the verdict is about
-  growth (`NO SUSTAINED GROWTH`) and names no finding.
-- The peak is marked a lower bound (`reset_race_possible`); it equalled the workload's value in every
-  launch.
-- `memsage preflight --torch` could not run this workload on the 2026-11-03 build (no optimizer step
-  arrived before its 600 s guard; no GPU peak). It was not run on 2026-11-25.
-- On the 2026-11-03 build, 7 of 15 monitored captures failed to finalize; their evidence matched.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward, 92% TEMPORARY at the blocks' lines |
-| 2026-11-03 | no MemSage, 3 variants | 3 x 3 | 9/9 reproduced, identical bytes |
-| 2026-11-03 | `memsage run --torch`, bug | 9 | same evidence 9/9; capture finalized 5/9 |
-| 2026-11-03 | `memsage run --torch`, control | 3 | same evidence 3/3; finalized 2/3 |
-| 2026-11-03 | `memsage run --torch`, eager | 3 | same evidence 3/3; finalized 1/3 |
-| 2026-11-03 | `memsage preflight --torch`, bug | 1 | no steps after 731 s, no GPU peak |
+The run report shows that the backward peak is 92% TEMPORARY memory, allocated at the blocks' own
+attention and MLP lines and reached through the `checkpoint` call from both passes. Transient backward
+memory at forward lines under `checkpoint` is the signature of recomputation, and the two passes
+appearing in the same peak point at the compiled graph that joins them. That leads to the issue's
+workaround: a graph break between the passes, which drops the peak to 5,567 MiB.

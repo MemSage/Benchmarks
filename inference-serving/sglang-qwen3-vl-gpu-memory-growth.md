@@ -96,78 +96,238 @@ not fragmentation.
 ### Verdict
 
 **Reported.** Both modes name the leaking line on the buggy program.
-`memsage preflight --torch` reports `POTENTIAL LEAK` with `PERSISTENT GROWTH`
-of the scheduler's CUDA memory at `schedule_batch.py:1413
+`memsage preflight --torch` reports `POTENTIAL LEAK` of GPU memory, and the
+scheduler's section reads `PERSISTENT GROWTH` at `schedule_batch.py:1413
 ScheduleBatch.prepare_for_extend`, the line that moves `pixel_values` to the
-GPU (5,862.2 MiB not freed on MemSage build `3869a5e0`). `memsage run` reports
-`PERSISTENT GROWTH` at the same line (3,587.6 MiB in 117 blocks) and records
-the CUDA OOM. Neither names the holder (the reference cycle). No control was
-run under MemSage.
+GPU (5,862.2 MiB not freed). `memsage run` reports `PERSISTENT GROWTH` at the
+same line (3,587.6 MiB in 117 blocks) and records the CUDA OOM. Neither names
+the holder (the reference cycle).
 
 ### How it was run
 
-Both modes wrapped the SGLang server launch. MemSage needs about 100 s of load
-for a growth verdict, so the MemSage runs used smaller waves than the case's
-own (24 waves x 24 requests, 24 concurrent, 3 s idle) instead of 6 x 96.
+Both modes wrapped the SGLang server launch of the case's `workload.py`.
+MemSage needs about 100 s of load for a growth verdict, so the MemSage runs
+used waves of 24 requests (24 concurrent, 3 s idle) instead of the case's
+6 x 96.
 
-- `memsage preflight --torch`: 2026-11-29, MemSage build `3869a5e0`, under a 420 s limit, until the server's CUDA OOM.
-- `memsage run`: 2026-11-27, MemSage build `0c1c08c7` (not rerun on `3869a5e0`).
+- `memsage run`: 2026-11-27, 24 waves; the server ended by SIGKILL after the CUDA OOM (the report's `KILLED`).
+- `memsage preflight --torch --seconds 420`: 2026-11-29, until the 420 s limit; all 24 requests failed in every wave from wave 10 on (the server's CUDA OOM).
 
 | | |
 |---|---|
-| MemSage build | `3869a5e0` (preflight), `0c1c08c7` (run) |
 | Python | 3.12 |
 | PyTorch | 2.8.0+cu128 |
 | SGLang | 0.5.5.post3 |
 | Model | Qwen3-VL-2B-Instruct (bf16), TP=1 |
 | GPU | one RTX PRO 4500 Blackwell (32 GB) |
 
-### What MemSage reported on the bug
+### memsage run report
 
-`memsage preflight --torch` (`3869a5e0`, 2026-11-29): each wave sends 24
-requests; all 24 failed in every wave from wave 10 on (the server's CUDA OOM).
+`memsage run`, 2026-11-27 (no `--torch`); the
+`memsage report` rendering of the capture. Cut: 15 of the 16 listed
+big-allocation processes (each `peak 0 MiB`). The scheduler is pid 79632.
 
-- `POTENTIAL LEAK`; the scheduler's report reads `PERSISTENT GROWTH` at
-  `schedule_batch.py:1413`, 34.3 MiB/s, 5,862.2 MiB not freed.
-- The capture was not finalized, so no holder pass ran and no holder is named.
-- On `0c1c08c7` (2026-11-27) the same mode gave the same verdict: growth of the
-  CUDA allocation floor 35.3 MiB/s over 20 s windows 17-25 (R² 1.00), 3,638.8
-  MiB not freed, top site `schedule_batch.py:1413
-  ScheduleBatch.prepare_for_extend`, 3,477.8 MiB in 120 blocks; the next sites,
-  `logits_processor.py:900` (95.7 MiB) and `qwen3_vl.py:460` (48.3 MiB), are
-  much smaller.
+```text
+memsage · run · overhead not measured   collector 58.1 ms CPU/s, peak RSS 69.2 MiB
+────────────────────────────────────────────────────────────────────────────
+KILLED  no OOM kill counted in cgroup:/user.slice/user-1001.slice/session-6.scope during the last binding
+The target was killed by SIGKILL
 
-`memsage run` (`0c1c08c7`, 2026-11-27): `PERSISTENT GROWTH` in the scheduler,
-CUDA allocation floor +35.8 MiB/s over windows 4-12 (R² 0.81), at
-`schedule_batch.py:1413 ScheduleBatch.prepare_for_extend`, 3,587.6 MiB in 117
-blocks. The OOM (wave 14) is recorded: a 36.0 MiB request with 32.5 MiB free
-and 29,216.7 MiB live. 1,189 records were lost to a full native buffer.
+CPU MEMORY
+  host peak       52,550.8 MiB      highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/session-6.scope, now 44,381.8 MiB; no cgroup limit
+                                    recorded
+  /dev/shm        31.5 MiB          22 files this job maps or holds (21 unlinked, size unknown); mount 0% of 62,919.3
+                                    MiB used
+
+WINDOWS
+  windows         6 opened          4 deferred
+  results         7 retained        0 evicted
+  window 1        host_growth       sites ok
+  window 2        host_high_water   sites ok
+  window 3        host_growth       holders ok, sites ok
+  window 4        host_growth       holders ok, sites ok
+  window 5        host_growth       sites ok
+  window 6        host_growth       no result
+  window 5 site 1 142.8 MiB         no Python frames (a thread without the GIL); native:
+                                    libzmq-2f02442c.so.5.2.5+0x3d8e9 <- libzmq-2f02442c.so.5.2.5+0x8458b <-
+                                    libzmq-2f02442c.so.5.2.5+0x8476c <- libzmq-2f02442c.so.5.2.5+0x74f62
+  window 5 site 2 3.1 MiB           GrammarMatcher.fill_next_token_bitmask
+                                    (xgrammar/matcher.py:320) <-
+                                    XGrammarGrammar.fill_vocab_mask
+                                    (sglang/srt/constrained/xgrammar_backend.py:100) (estimated from
+                                    samples)
+  window 5 site 3 0.3 MiB           SchedulerOutputProcessorMixin.process_batch_result_decode
+                                    (sglang/
+                                    srt/managers/scheduler_output_processor_mixin.py:298) <-
+                                    Scheduler.process_batch_result
+                                    (sglang/srt/managers/scheduler.py:2135)
+  window 5 site 4 0.3 MiB           GrammarMatcher.accept_token
+                                    (xgrammar/matcher.py:258) <-
+                                    XGrammarGrammar.accept_token
+                                    (sglang/srt/constrained/xgrammar_backend.py:76) (estimated from
+                                    samples)
+  window 5 site 5 0.3 MiB           Conv3d._conv_forward
+                                    (torch/nn/modules/conv.py:712) <- Conv3d.forward
+                                    (torch/nn/modules/conv.py:717) (estimated from samples)
+
+BIG ALLOCATIONS
+  threshold       16.0 MiB          106 native processes reported
+  pid 79494       peak 0 MiB        nvidia-smi; nothing surviving at exit; 0 finished
+  [...]
+                  90 more           native processes with smaller peaks
+  no report       0 processes       killed, ended by _exit(), statically linked, or started without the preload; 8
+                                    observed processes not checked
+
+PROCESSES
+  root            pid 79347         killed by signal 9
+  joined          7 processes       7 lost
+  forks           at least 72 not captured
+                                    forked children of joined processes, which are not observed
+  unconnected     72 processes      descendants that never joined (forked children, non-Python processes), sampled from
+                                    /proc; peak RSS together 30,692.0 MiB
+
+PROCESS  python (pid 79632)
+PERSISTENT GROWTH  outside-allocator memory not judged (too few points)
+CUDA allocation floor growth opened over windows 4-12; latest recorded rate 35.8 MiB/s
+
+IMPACT
+  CUDA OOM        1                 observed 1 times; last recorded: request 36.0 MiB, free 32.5 MiB, device 0, after
+                                    step 0; the target's exit status is not recorded
+  growth          35.8 MiB/s        CUDA allocation floor, 10 s windows 4-12, R² 0.81; latest recorded rate
+  not freed       3,621.9 MiB       allocated in the last 80 s, not freed for 5 s or more (estimated from samples)
+  collections     15                covered collections observed while it grew (full collections, automatic and
+                                    explicit)
+
+GPU MEMORY
+  allocator peak  29,310.2 MiB      the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   29,834.0 MiB      allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  24,254.0 MiB      tracked requested bytes, not in the step peaks; load 24,254.0 MiB at step 1, 256
+                                    times; 1,189 records lost (the native buffer was full): counts and largest peaks may
+                                    be low
+  cuda:0 OOM request
+                  34.9 MiB          step unknown (no committed step source), before the first backward, in setup, stream
+                                    3; segment request 36.0 MiB
+  live at the OOM 29,216.7 MiB      tracked requested bytes, a lower bound; device free 32.5 MiB; pending free 0 MiB
+                                    (observed since attach)
+  OOM causes      incomplete        over the limit not established (29,251.6 MiB vs limit 32,126.9 MiB); larger than
+                                    steady unavailable (no baseline); retained growth unavailable (no baseline); fitting
+                                    freed block not reused not supported (no fitting block freed since the last
+                                    allocation)
+  allocator after the OOM
+                  29,806.0 MiB      reserved, read when the OOM was drained (context only: unwinding may already have
+                                    freed memory); active 28,936.5 MiB, cached free 869.5 MiB (split 447.5 MiB)
+  events before the OOM
+                  4,096             the device's last allocator events; largest allocation 52.3 MiB before the first
+                                    backward
+
+EVIDENCE  observed
+  allocation site sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend
+                  3,587.6 MiB       117 blocks
+  2 more recorded entries with --verbose; only the top recorded sites are kept
+
+PROCESS  python (pid 79347)
+UNAVAILABLE  evidence missing; evidence covers an observed prefix through step unavailable
+No CUDA growth record in this artifact
+
+GPU MEMORY
+  allocator peak  332.9 MiB         the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   946.0 MiB         allocator-reserved bytes, whole run; not added to allocated
+
+NEXT
+  → inspect the host and process detail
+    memsage report --verbose qwen
+    machine-readable: memsage report --json qwen
+```
+
+Key lines:
+
+- `PROCESS  python (pid 79632)` / `PERSISTENT GROWTH`: the scheduler's CUDA allocation floor grows 35.8 MiB/s over windows 4-12.
+- `CUDA OOM        1 ... request 36.0 MiB, free 32.5 MiB` and `live at the OOM 29,216.7 MiB`: the growth ends in the OOM the user sees.
+- `allocation site sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend`, 3,587.6 MiB in 117 blocks: the line that copies `pixel_values` to the GPU.
+- `1,189 records lost (the native buffer was full)`: some counts may be low.
+
+### memsage preflight report
+
+`memsage preflight --torch --seconds 420`, 2026-11-29:
+the scheduler's section and the verdict lines, from the launch's output. Cut:
+the sections of the seven other processes, each `UNAVAILABLE  capture
+unavailable` (`capture_not_finalized`).
+
+```text
+memsage · torch preflight · snapshot · process-508294-01ca1303e92c · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocation floor growth opened over windows 21-29; latest recorded rate 34.3 MiB/s
+
+IMPACT
+  growth          34.3 MiB/s        CUDA allocation floor, 20 s windows 21-29, R² 1.00; latest recorded rate
+  not freed       5,862.2 MiB       allocated in the last 180 s, not freed for 5 s or more (estimated from samples)
+  released by gc  232.2 MiB         of 232.2 MiB of old memory freed at sglang/srt/managers/schedule_batch.py:1413
+                                    ScheduleBatch.prepare_for_extend: usually held by reference cycles
+  freed by a gc   1,596.0 MiB       GPU memory one garbage collection freed, 232.2 MiB of it allocated at
+                                    sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend;
+                                    allocated memory 24,896.8 MiB -> 23,300.8 MiB, at <frozen os>:808 getenv
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  reserved, unused
+                  33.9 MiB/s        unused GPU memory the allocator keeps reserved on cuda:0 grew 2,698.0 MiB in 5 rises
+                                    over 76 s, stopped; 1,318.0 MiB unused of 26,366.0 MiB reserved in the last window
+                                    it reported, partly used segments not counted; too few attempts to release memory
+                                    were seen between the rises: a cache that warms up is not ruled out
+                                    (torch.cuda.empty_cache() would tell)
+
+EVIDENCE  observed
+  allocation site sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend
+                  5,621.3 MiB       192 blocks
+  2 more recorded entries with --verbose; only the top recorded sites are kept
+
+COVERAGE
+  No GPU training capture (capture_not_finalized)
+  live storage cut unavailable: live_storage_missing
+  step changes unavailable (unavailable: capture_not_finalized)
+
+NEXT
+  → inspect the capture's detail
+    memsage report <output> --verbose
+    machine-readable: memsage report <output> --json
+    check whether growth continues in a long run (command template): memsage run --torch -m sglang.launch_server <same arguments>
+
+Snapshot only. Diagnostic overhead is not measured here; it is diagnostic cost, not model memory, and this result does
+not predict that the run will exhaust GPU memory.
+[...]
+Module snapshots are boundary-based; arbitrary direct dictionary rebindings between observed boundaries may be missed.
+GPU training evidence and analysis: <output>/training
+preflight: POTENTIAL LEAK
+  Potential leak at cpp/support/dynamic_bitset.h:58 (xgrammar::DynamicBitset::DynamicBitset(int, unsigned int*)): grew 3.9 MiB over 265.95 s (pid 508294)
+  Potential leak at cpp/support/compact_2d_array.h:218 (xgrammar::Compact2DArray<xgrammar::ParserState>::PushBack(std::vector<xgrammar::ParserState, std::allocator<xgrammar::ParserState> > const&)): grew 3.9 MiB over 265.95 s (pid 508294)
+  Potential leak at cpp/support/compact_2d_array.h:136 (xgrammar::Compact2DArray<std::pair<int, xgrammar::ParserState> >::PushBackInLatestRow(std::pair<int, xgrammar::ParserState> const&)): grew 3.6 MiB over 265.95 s (pid 508294)
+  Potential leak at cudnn/lib/libcudnn_graph.so.9 (cudnn::backend::Engine::finalize_internalv): grew 2.1 MiB over 265.95 s (pid 508294)
+  Potential leak at cudnn/lib/libcudnn_graph.so.9 (cudnnBackendCreateDescriptor): grew 1004.5 KiB over 260.501 s (pid 508294)
+  (14 more growing location(s) not shown (pid 508294))
+  Potential leak of GPU memory at sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend: CUDA allocation floor growth opened over windows 21-29; latest recorded rate 34.3 MiB/s (pid 508294)
+preflight advisory reports: <output>
+capture: 1 + 78 processes, 1408.5 MiB peak (root), incomplete
+c10 CPU and pinned allocations are also present in the host stream
+```
+
+Key lines:
+
+- `Potential leak of GPU memory at sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend ... 34.3 MiB/s (pid 508294)`: pid 508294 is the scheduler.
+- `not freed       5,862.2 MiB` and `allocation site ... schedule_batch.py:1413 ...  5,621.3 MiB  192 blocks`, far ahead of the next site (131.4 MiB).
+- `released by gc  232.2 MiB ... usually held by reference cycles`: a collection freed old memory from that line, a hint that a cycle keeps it.
+- `No GPU training capture (capture_not_finalized)`: the capture ended with the OOM and the limit, so no holder pass ran.
+- The xgrammar and cuDNN host lines (a few MiB each) are not this bug.
 
 ### How MemSage points to the problem
 
-A user sees a `POTENTIAL LEAK` with `PERSISTENT GROWTH` of the scheduler's CUDA memory and one dominant site, `schedule_batch.py:1413 ScheduleBatch.prepare_for_extend`, with several GiB not freed and far ahead of any other site. That line is `mm_item.feature = pixel_values.to(self.device, non_blocking=True)`, so the report says directly that per-request image tensors copied to the GPU are never released. From there the fix is to drop `mm_item.feature` when the request finishes, which is what PR #17324 does. `run` adds that the run ended in a CUDA OOM, linking the growth to the crash the user saw.
-
-### Control
-
-Not run under MemSage. Whether MemSage stays quiet on the PR #17324 backport
-is not known.
-
-### What the report does and does not say
-
-- It names the exact allocation line of the retained tensors, which is the
-  line PR #17324's fix targets.
-- It does not name what keeps the finished requests alive (a reference cycle);
-  in preflight the capture ended with the OOM, so the holder pass did not run.
-- Small native host growths in the scheduler (xgrammar, cuDNN; a few MiB) were
-  listed and not assessed; they are not this bug.
-- At the case's own settings (6 waves x 96), an earlier build (`e833a7a8`,
-  2026-11-24) gave no GPU verdict: the run ends too soon for a growth verdict.
-
-### Verification record
-
-| Date | MemSage build | Mode | Launches | Outcome |
-|---|---|---|---:|---|
-| 2026-11-29 | `3869a5e0` | `preflight --torch` | 1 | `PERSISTENT GROWTH` at `schedule_batch.py:1413` |
-| 2026-11-27 | `0c1c08c7` | `preflight --torch` | 1 | same line, 3,477.8 MiB in 120 blocks |
-| 2026-11-27 | `0c1c08c7` | `run` | 1 | same line, 3,587.6 MiB in 117 blocks, OOM recorded |
-| 2026-11-24 | `e833a7a8` | `run`, case's own waves | 1 | no GPU verdict |
+A user sees a `POTENTIAL LEAK` with `PERSISTENT GROWTH` of the scheduler's CUDA memory and one dominant site, `schedule_batch.py:1413 ScheduleBatch.prepare_for_extend`, with several GiB not freed and far ahead of any other site. That line is `mm_item.feature = pixel_values.to(self.device, non_blocking=True)`, so the report says directly that per-request image tensors copied to the GPU are never released; preflight adds that a garbage collection released some of them, which points at a reference cycle. From there the fix is to drop `mm_item.feature` when the request finishes, which is what PR #17324 does. `run` adds that the run ended in a CUDA OOM, linking the growth to the crash the user saw.

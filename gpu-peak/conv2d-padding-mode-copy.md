@@ -63,60 +63,98 @@ between steps.
 
 **Reported.** `memsage run --torch` reported the exact GPU peak, 6,200.0 MiB, in backward, and named
 the padding as its largest site: `pad:5849`, 2,080.1 MiB. It gives no warning that the peak is too
-high; the excess over `padding_mode='zeros'` shows by comparison with the control.
+high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The controls were not rerun.
+`memsage run --torch` on the bug program, one launch, 2026-11-25.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-10): `memsage run --torch`, MemSage build `95c86a8d` (1.0.0), stock build with
-MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
+`memsage run --torch` on the bug program, one launch, 2026-11-25. The
+text below is `memsage report` on that capture.
 
-- GPU peak 6,200.0 MiB, exact, in backward (step 2).
-- Largest site `pad:5849`, 2,080.1 MiB: the padded copies made by `F.pad` and saved for backward.
-- Memory left after each step is flat; no growth.
+```text
+memsage · torch · overhead not measured   collector 25.6 ms CPU/s, peak RSS 79.1 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
+No sustained CUDA growth over steps 3-8
 
-On the earlier build (2026-11-10) the same peak and phase were reported, but the copies were not a
-site of their own: the largest site was the training-step line in the workload (3,096.1 MiB, 50%),
-whose excess over the control (1,536.0 MiB) was exactly three padded copies.
+CPU MEMORY
+  host peak       1,507.4 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        6,200.0 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
+                                    maximum
+  allocator peak  6,200.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   7,758.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  cuda:0 peak by phase
+                  6,198.1 MiB       tracked requested bytes; step 1 in backward; steady 6,199.2 MiB in backward (steps
+                                    2-3), -1.1 MiB; startup 6,198.1 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
+    ACTIVATION    3,096.1 MiB       50% of the peak
+    TEMPORARY     1,549.2 MiB       25% of the peak
+    INPUT         1,032.0 MiB       17% of the peak
+    INTERMEDIATE  520.0 MiB         8% of the peak
+    call site     2,080.1 MiB       pad:5849 (torch) <- run:67 <- run:71 <- main:115; ACTIVATION 1,560.1 MiB + INPUT
+                                    520.0 MiB; 34% of the peak; from step 1's startup peak
+    call site     2,069.4 MiB       ConvolutionBackward0 ← Conv2d._conv_forward:548 (torch) <- run:67 <- run:71 <-
+                                    main:115; TEMPORARY 1,549.2 MiB + INTERMEDIATE 520.0 MiB; 33% of the peak
+    call site     1,536.0 MiB       Conv2d._conv_forward:548 (torch) <- run:67 <- run:71 <- main:115; ACTIVATION; 25% of
+                                    the peak
+    call site     512.0 MiB         run:64 <- run:71 <- main:115; INPUT; 8% of the peak
+  cuda:0 allocator at peak
+                  7,758.0 MiB       reserved; read at the boundary after step 1; allocated 514.3 MiB, active 514.3 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 7,243.7 MiB: 1.7
+                                    MiB in split blocks, 7,242.0 MiB other; outside the allocator unavailable (no target
+                                    process sample)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  5,672.9 MiB       tracked requested bytes, not in the step peaks; setup 5,672.9 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 1,555.3 MiB of
+                                    reserved memory gained while it was open was not allocated (1,555.3 MiB free cache;
+                                    reserved 0 MiB -> 5,684.0 MiB, live back to 4,128.7 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 6,198.1 MiB,
+                                    is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 88 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 100.0%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+```
+
+Key lines:
+
+- `GPU peak 6,200.0 MiB` and `step 1 in backward`: the exact peak and its phase.
+- `call site 2,080.1 MiB pad:5849 (torch) <- run:67 ...; ACTIVATION 1,560.1 MiB + INPUT 520.0 MiB;
+  34% of the peak`: the largest site is `F.pad`, memory made by the padding and still alive in
+  backward.
+- `call site 2,069.4 MiB ConvolutionBackward0 ← Conv2d._conv_forward:548`: the convolution's backward
+  working on the padded input.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
-The report places the peak in backward and names `pad:5849` (2,080.1 MiB) as its largest site. Memory allocated by `F.pad` and still alive in backward tells a user that the convolution's padded input is being saved, which happens only with a non-`'zeros'` `padding_mode`. Switching to `'zeros'`, or saving the unpadded input and padding again in backward, removes the copies.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-10 record:
-
-| | bug | control (`zeros`) | recompute |
-|---|---|---|---|
-| GPU peak | equal to the workload | equal | equal |
-| peak step and phase | step 2, backward | step 2, backward | step 2, backward |
-| launches | 3/3 | 3/3 | 1/1 |
-
-The phase does not separate the variants; the peak bytes and sites do.
-
-### What the report does and does not say
-
-- It gives the exact peak in backward and names `F.pad` as where the largest share was allocated.
-- It does not say the padded input is saved for the convolution's backward, or that `'zeros'` or a
-  recompute avoids it; the verdict is about growth (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; `pad:5849` 2,080.1 MiB |
-| 2026-11-10 | no MemSage, bug / control / recompute | 3 / 3 / 1 | 7/7 reproduced, identical bytes |
-| 2026-11-10 | `memsage run --torch`, bug | 3 | exact peak in backward 3/3, capture complete |
-| 2026-11-10 | `memsage run --torch`, control / recompute | 3 / 1 | exact peak 4/4, capture complete |
+The report places the peak in backward and names `pad:5849` (2,080.1 MiB) as its largest site. Memory
+allocated by `F.pad` and still alive in backward tells a user that the convolution's padded input is
+being saved, which happens only with a non-`'zeros'` `padding_mode`. Switching to `'zeros'`, or
+saving the unpadded input and padding again in backward, removes the copies.

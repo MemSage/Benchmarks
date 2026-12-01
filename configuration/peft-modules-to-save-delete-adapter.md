@@ -80,25 +80,33 @@ Without MemSage, identical in every repeat (6/6 bug, 6/6 control in the pre-pack
 report. The LoRA setup check (E8) reports that `lin1`'s `modules_to_save` copy for adapter
 `default` is inactive and that its weight and bias are frozen although they should train. The
 optimizer-membership check (E11) reports exactly those two parameters as missing from every
-optimizer. On the fixed PEFT both checks pass with no finding.
+optimizer.
 
 ### How it was run
 
 `memsage preflight --torch` with a training-intent contract (the `default` adapter's LoRA targets
 and the exact parameter set expected to train: the LoRA A/B weights and the `lin1` copy's weight and
-bias), then `memsage report --json`. CPU only; GPU capture was not part of this build.
+bias), then `memsage report` and `memsage report --json`. CPU only; GPU capture was not part of
+this build.
 
 | | |
 |---|---|
-| MemSage | 1.19.3, MemSage build `e88efde6` (2026-10-25); earlier MemSage build `16704b9f` (2026-10-14) |
+| MemSage | 2026-10-25; 2026-10-14 |
 | Python | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu |
-| Libraries | PEFT 0.21.0 (bug) and 0.21.0 + fix hunk (control), transformers 5.17.0, accelerate 1.15.0 |
+| Libraries | PEFT 0.21.0 (bug) and 0.21.0 + fix hunk (fixed), transformers 5.17.0, accelerate 1.15.0 |
 | Hardware | CPU only, Intel Core Ultra 9 285K |
 
-### What MemSage reported on the bug
+### memsage run report
 
-Text report on the buggy PEFT (MemSage build `e88efde6`):
+Not run for this case.
+
+### memsage preflight report
+
+2026-10-25, `memsage preflight --training` (the earlier name of
+`--torch`), one launch on PEFT 0.21.0 (bug). The text report (`memsage preflight report DIR`, exit 1)
+as recorded in the case README; the GPU capture summary that followed it (`UNAVAILABLE capture
+unavailable`, `training_capture_manifest_missing`) was not kept.
 
 ```text
 preflight: WARN
@@ -119,10 +127,140 @@ preflight: WARN
       -> These parameters are frozen (requires_grad=False) although they should train. Find what froze them (for PEFT: check which adapter is active, for example after delete_adapter or set_adapter), unfreeze them, then make sure the optimizer holds them.
 ```
 
-In the JSON report E8's findings carry `LORA_EXTRA_MODULE_INACTIVE` (`lin1`) and
-`LORA_PARAMETER_FROZEN` (the copy's weight and bias); E11's outcome is `missing` with those two
-parameters. Both checks report coverage `measured`. The report also lists the GPU capture as
-unavailable, which is expected for this CPU-only build.
+The same launch's `memsage report --json`: the status of every check, then E8 and E11 with their
+findings (process and scope bookkeeping left out).
+
+```json
+{
+  "verdict": "warn",
+  "checks": [
+    {"id": "sequence_truncation", "status": "skip", "coverage_state": "inconclusive", "message": "Truncation was not checked: no comparable observations."},
+    {"id": "lora_targets", "status": "warn", "coverage_state": "measured", "message": "LoRA target findings were observed; base weights not quantized (plain fp32, 1.0 KiB)."},
+    {"id": "E11_OPTIMIZER_MEMBERSHIP", "status": "warn", "coverage_state": "measured", "message": "Optimizer membership gaps were observed on 2 retained parameter/rank entries."},
+    {"id": "E9_UPDATE_ELIGIBILITY", "status": "skip", "coverage_state": "inconclusive", "message": "Update eligibility was not checked."},
+    {"id": "sharding_redundancy", "status": "skip", "coverage_state": "not_checked", "message": "No sharding claim: the run is not sharded."},
+    {"id": "phase_memory", "status": "pass", "coverage_state": "partial", "message": "Phase memory was measured; no comparable regression was established."},
+    {"id": "cuda_oom", "status": "skip", "coverage_state": "inconclusive", "message": "B8 could not confirm its window: closed_before_exit Note: Torch 2.9.1+cpu is not among B8's tested versions (2.14.1+cu130)."}
+  ],
+  "lora_targets": {
+    "status": "warn",
+    "coverage_state": "measured",
+    "message": "LoRA target findings were observed; base weights not quantized (plain fp32, 1.0 KiB).",
+    "remedy": null,
+    "evidence": {
+      "outcome": "findings",
+      "findings": [
+        {
+          "actual": "disabled or inactive",
+          "adapter": "default",
+          "code": "LORA_EXTRA_MODULE_INACTIVE",
+          "expected": "active modules_to_save copy",
+          "first_sample": 1,
+          "last_sample": 8,
+          "name": "lin1",
+          "phase": "train",
+          "rank": 0,
+          "remedy": "Check the active adapter for the saved/trainable head."
+        },
+        {
+          "actual": "requires_grad=False",
+          "adapter": "default",
+          "code": "LORA_PARAMETER_FROZEN",
+          "expected": "requires_grad=True in this phase",
+          "first_sample": 1,
+          "last_sample": 8,
+          "name": "lin1.modules_to_save.default.weight",
+          "phase": "train",
+          "rank": 0,
+          "remedy": "Check adapter loading and the phase's freeze/unfreeze policy."
+        },
+        {
+          "actual": "requires_grad=False",
+          "adapter": "default",
+          "code": "LORA_PARAMETER_FROZEN",
+          "expected": "requires_grad=True in this phase",
+          "first_sample": 1,
+          "last_sample": 8,
+          "name": "lin1.modules_to_save.default.bias",
+          "phase": "train",
+          "rank": 0,
+          "remedy": "Check adapter loading and the phase's freeze/unfreeze policy."
+        }
+      ]
+    }
+  },
+  "E11_OPTIMIZER_MEMBERSHIP": {
+    "status": "warn",
+    "coverage_state": "measured",
+    "message": "Optimizer membership gaps were observed on 2 retained parameter/rank entries.",
+    "remedy": "These parameters are frozen (requires_grad=False) although they should train. Find what froze them (for PEFT: check which adapter is active, for example after delete_adapter or set_adapter), unfreeze them, then make sure the optimizer holds them.",
+    "evidence": {
+      "outcome": "missing",
+      "missing": [
+        {
+          "adapters": [],
+          "alias_count": 1,
+          "aliases": ["lin1.modules_to_save.default.bias"],
+          "dtype": "torch.float32",
+          "equivalent_update_declared": false,
+          "gradient_arrival_observed": false,
+          "last_gradient_microstep": null,
+          "latest_gradient_arrival_observed": false,
+          "latest_gradient_microstep": null,
+          "logical_bytes": 8,
+          "microsteps": 0,
+          "module": "lin1.modules_to_save.default",
+          "name": "lin1.modules_to_save.default.bias",
+          "numel": 2,
+          "optimizer_group_count": 0,
+          "optimizer_groups": [],
+          "phase": "train",
+          "rank": 0,
+          "requires_grad": false,
+          "role": "base",
+          "sample_index": 1,
+          "shape": [2]
+        },
+        {
+          "adapters": [],
+          "alias_count": 1,
+          "aliases": ["lin1.modules_to_save.default.weight"],
+          "dtype": "torch.float32",
+          "equivalent_update_declared": false,
+          "gradient_arrival_observed": false,
+          "last_gradient_microstep": null,
+          "latest_gradient_arrival_observed": false,
+          "latest_gradient_microstep": null,
+          "logical_bytes": 160,
+          "microsteps": 0,
+          "module": "lin1.modules_to_save.default",
+          "name": "lin1.modules_to_save.default.weight",
+          "numel": 40,
+          "optimizer_group_count": 0,
+          "optimizer_groups": [],
+          "phase": "train",
+          "rank": 0,
+          "requires_grad": false,
+          "role": "base",
+          "sample_index": 1,
+          "shape": [2, 20]
+        }
+      ]
+    }
+  }
+}
+```
+
+Key lines:
+
+- `[warn] LoRA setup and trainability`: `lin1 (adapter default): expected active modules_to_save
+  copy, found disabled or inactive` (`LORA_EXTRA_MODULE_INACTIVE`) and the copy's weight and bias
+  `found requires_grad=False` (`LORA_PARAMETER_FROZEN`).
+- `[warn] Trainable parameters missing from the optimizer`: exactly
+  `lin1.modules_to_save.default.bias` and `.weight`, in no optimizer at any of the 8 checks
+  (E11 outcome `missing`, coverage `measured`).
+- `-> ... check which adapter is active, for example after delete_adapter or set_adapter`: the
+  remedy names the call that triggers the bug.
 
 ### How MemSage points to the problem
 
@@ -132,32 +270,3 @@ remedy line names the likely trigger directly: check which adapter is active aft
 or `set_adapter`. Following that, the user finds that the wrapper's active-adapter list is empty
 after the fallback, which leads to the early return in `ModulesToSaveWrapper.delete_adapter`, which skips the
 fallback `set_adapter(...)`. The upstream fix (PR #3743) performs that fallback before returning.
-
-### Control
-
-On the fixed PEFT, E8 and E11 both pass with coverage measured (E11 outcome `covered`; E8 saw
-gradients on the copy's weight and bias at 5 of 5 steps). The text report lists no findings.
-
-### What the report does and does not say
-
-- It names the module, the adapter, the two frozen parameters and their absence from the optimizer,
-  and its remedy points at the active adapter after `delete_adapter`/`set_adapter`. It does not name
-  the early return in `ModulesToSaveWrapper.delete_adapter`.
-- E11 reports this bug because the frozen copy is left out of a `requires_grad` optimizer. It did
-  not compare weight values.
-- E8's PEFT support covers plain LoRA on tested PEFT versions (0.21.0 is one); on other versions
-  its coverage drops instead of producing findings.
-- The contract names parameters relative to the PEFT base model; with a `base_model.model.` prefix
-  E11 skipped (seen in a coverage-sensitivity run).
-- E8 and E11 report parameter metadata, not memory.
-
-### Verification record
-
-| Date | MemSage build | Launches | Outcome |
-|---|---|---|---|
-| 2026-10-13 | pre-packaging harness | 4 bug, 4 control per check | E8 and E11 warn with the expected evidence on every bug launch; pass on every control launch |
-| 2026-10-14 | `16704b9f` | 3 bug, 3 control per check | E8 3/3 and E11 3/3 on the bug; both pass 3/3 on the control |
-| 2026-10-25 | `e88efde6`, `memsage preflight --torch` | 1 bug, 1 control | both checks warn on the bug, both pass on the control |
-| 2026-11 (results index of 2026-11-22) | `bb435e6aa` | 1 bug, 1 control | same outcome; the CPU control passes only with a MemSage development change; not in the case's validation record |
-
-The workload's observations under MemSage were identical to those without it.

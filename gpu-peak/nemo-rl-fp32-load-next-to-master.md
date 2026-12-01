@@ -68,49 +68,148 @@ state sizes.
 
 **Reported.** `memsage run --torch` measured the exact peak, 14,082.1 MiB, placed it in backward, and
 listed as its largest sites the fp32 parameters and both Adam states, 1,884.6 MiB each: the three
-tensors the fp32 load doubles. It does not show the load dtype and gives no warning about the peak;
-the doubling is established against the bf16-load control (9,832.5 MiB).
+tensors the fp32 load doubles. It does not show the load dtype and gives no warning about the peak.
+It also prints `POTENTIAL MEMORY LEAK DETECTED` for host memory at `Linear.__init__` (model
+construction), which is not this bug.
 
 ### How it was run
 
-`memsage run --torch` on the bug, one launch, 2026-11-25. An earlier verification on 2026-11-10 with an
-older build ran the bug and the control three times each.
+`memsage run --torch` on the bug, one launch, 2026-11-25, then `memsage report` on the capture.
+`memsage preflight` was not run. An earlier verification on 2026-11-10 (three
+launches) gave the same peak in backward, with both Adam states as one 3,769.2 MiB site at the
+`optimizer.step()` line.
 
-| | 2026-11-25 run | 2026-11-10 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) | `95c86a8d` (1.0.0, MemScope analysis) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
-| Libraries | transformers 5.22.2, Triton 3.8.0 | the same |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | the same model |
+| | |
+|---|---|
+| MemSage build | MemScope analysis and deep provider |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | transformers 5.22.2, Triton 3.8.0 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-2026-11-25 (build `30fe9325`): exact peak 14,082.1 MiB in backward; the fp32 parameters and both Adam
-states, 1,884.6 MiB each, are its largest sites. It also printed `POTENTIAL MEMORY LEAK DETECTED` for
-host memory at `Linear.__init__` (model construction), which is not this bug.
-
-The 2026-11-10 rendered report (build `95c86a8d`), where both Adam states were one site at the
-`optimizer.step()` line (`run:75`, 3,769.2 MiB, exactly the two fp32 states):
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 21.9 ms CPU/s, peak RSS 78.8 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (reserved changing)
 No sustained CUDA growth over steps 3-8
-  GPU peak        14,082.1 MiB      highest allocated bytes observed during recorded step 3; includes the in-step
+
+CPU MEMORY
+  host peak       3,403.6 MiB       highest resident memory of the training process
+
+GPU MEMORY
+  GPU peak        14,082.1 MiB      highest allocated bytes observed during recorded step 2; includes the in-step
                                     maximum
+  allocator peak  14,082.1 MiB      the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   14,814.0 MiB      allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   13,991.4 MiB      tracked requested bytes; step 2 in backward; steady 13,991.4 MiB in backward (steps
-                                    2-3), 0 MiB; startup 10,190.3 MiB in backward; usage layer unavailable (baseline not
-                                    yet active)
-    call site     3,769.2 MiB       run:75 <- run:71 <- main:115; 27% of the peak; from B's peak, built from step 2
-    call site     2,134.5 MiB       Qwen2MLP.forward:46 <- Qwen2DecoderLayer.forward:288 <-
-                                    GradientCheckpointingLayer.__call__:111; 15% of the peak
-    call site     1,187.0 MiB       fixed_cross_entropy:42 <- ForCausalLMLoss:72 <- Qwen2ForCausalLM.forward:460; 8% of
-                                    the peak
-    call site     856.7 MiB         Qwen2ForCausalLM.forward:456 <- can_return_tuple.<locals>.wrapper:943 <- run:68; 6%
+                                    2-3), 0 MiB; startup 10,190.3 MiB in backward; batches during step 2 unknown (no
+                                    batch from a DataLoader was seen); usage layer unavailable (baseline not yet active)
+    ACTIVATION    5,931.7 MiB       42% of the peak
+    OPTIMIZER_STATE
+                  3,769.2 MiB       27% of the peak
+    INTERMEDIATE  2,374.0 MiB       17% of the peak
+    PARAMETER     1,884.6 MiB       13% of the peak
+    call site     1,884.6 MiB       PreTrainedModel.cuda:3649 <- run:60 <- run:71; PARAMETER; 13% of the peak; from B's
+                                    peak, built from step 2
+    call site     1,884.6 MiB       Adam._init_group:178 (torch) <- run:75 <- run:71 <- main:115; OPTIMIZER_STATE; 13%
                                     of the peak
-    other sites   6,044.1 MiB       43% of the peak
+    call site     1,884.6 MiB       Adam._init_group:182 (torch) <- run:75 <- run:71 <- main:115; OPTIMIZER_STATE; 13%
+                                    of the peak
+    call site     1,678.5 MiB       Linear.forward:134 (torch) <- Qwen2MLP.forward:46 <- Qwen2DecoderLayer.forward:288
+                                    <- GradientCh; ACTIVATION; 12% of the peak
+    call site     1,187.0 MiB       cross_entropy:3561 (torch) <- fixed_cross_entropy:42 <- ForCausalLMLoss:72 <-
+                                    Qwen2ForCausalLM.f; ACTIVATION; 8% of the peak
+    other sites   5,472.2 MiB       39% of the peak
+  cuda:0 allocator at peak
+                  14,814.0 MiB      reserved; read at the boundary after step 2; allocated 8,289.9 MiB, active 8,289.9
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 6,524.1 MiB:
+                                    3,250.1 MiB in split blocks, 3,274.0 MiB other; outside the allocator unavailable
+                                    (readings inconsistent)
+  cuda:0 outside the allocator
+                  unavailable (reserved changing)
+                                    outside the allocator: not judged (reserved changing)
+  cuda:0 outside the step
+                  9,010.3 MiB       tracked requested bytes, not in the step peaks; setup 9,010.3 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 1,455.7 MiB of
+                                    reserved memory gained while it was open was not allocated (1,455.7 MiB free cache;
+                                    reserved 0 MiB -> 9,410.0 MiB, live back to 7,816.3 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 10,190.3 MiB,
+                                    is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 5,346 entries in 3 sequences (matched by order); step 1 -> 2 match
+                                    confidence 81.8%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
+
+=== MemSage growth and object evidence ===
+╔════════════════════════════════════════════════════════════════════╗
+║  ⚠  POTENTIAL MEMORY LEAK DETECTED (3 suspects)                    ║
+║     Evidence: potential leak at Linear.__init__ (torch/nn/modules  ║
+║               /linear.py:109)                                      ║
+╚════════════════════════════════════════════════════════════════════╝
+Suspect #1  [GROWING SITE]  Linear.__init__ (torch/nn/modules/linear.py:109)
+  Evidence      : potential leak at Linear.__init__ (torch/nn/modules/linear.py:109); in 1 growth
+                  window
+  Window 1      : 166.2 MiB not freed of 166.2 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <-
+                  at::detail::empty_generic(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so <-
+                  at::detail::empty_cpu(c10::ArrayRef<long>, c10::ScalarType,
+                  bool, std::optional<c10::MemoryFormat>) in libtorch_cpu.so
+                  (largest allocation)
+Suspect #2  [GROWING SITE]  Linear.__init__ (torch/nn/modules/linear.py:109)
+  Evidence      : potential leak at Linear.__init__ (torch/nn/modules/linear.py:109); in 1 growth
+                  window
+  Window 1      : 166.2 MiB not freed of 166.2 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <-
+                  at::detail::empty_generic(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so <-
+                  at::detail::empty_cpu(c10::ArrayRef<long>, c10::ScalarType,
+                  bool, std::optional<c10::MemoryFormat>) in libtorch_cpu.so
+                  (largest allocation)
+Suspect #3  [GROWING SITE]  Linear.__init__ (torch/nn/modules/linear.py:109)
+  Evidence      : potential leak at Linear.__init__ (torch/nn/modules/linear.py:109); in 1 growth
+                  window
+  Window 1      : 149.6 MiB not freed of 149.6 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
+  Native stack  : c10::alloc_cpum in libc10.so <-
+                  c10::DefaultCPUAllocator::allocatem in libc10.so <-
+                  at::detail::empty_generic(c10::ArrayRef<long>,
+                  c10::Allocator*, c10::DispatchKeySet, c10::ScalarType,
+                  std::optional<c10::MemoryFormat>) in libtorch_cpu.so <-
+                  at::detail::empty_cpu(c10::ArrayRef<long>, c10::ScalarType,
+                  bool, std::optional<c10::MemoryFormat>) in libtorch_cpu.so
+                  (largest allocation)
+Status: POTENTIAL MEMORY LEAK DETECTED (3 suspects)
 ```
+
+Key lines:
+
+- `GPU peak        14,082.1 MiB`: the exact peak, `step 2 in backward`.
+- `call site     1,884.6 MiB       PreTrainedModel.cuda:3649 ... PARAMETER`: the model's parameters, 4 bytes per element for a 0.5B-parameter model, so fp32.
+- `call site     1,884.6 MiB       Adam._init_group:178` and `Adam._init_group:182`, `OPTIMIZER_STATE`: both Adam states, also fp32 and of the same size.
+- `POTENTIAL MEMORY LEAK DETECTED (3 suspects)` at `Linear.__init__`: host memory kept by model construction, not this bug.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -118,25 +217,3 @@ The report lists the parameters and each Adam state as separate 1,884.6 MiB site
 model that size is 4 bytes per element, so a user can see that weights and optimizer states are held
 in fp32 while the model computes in bf16. That leads to the load dtype chosen when the model is built,
 and to the trade-off the issue discusses: load in bf16, or keep fp32 only where master weights need it.
-
-### Control
-
-Not rerun on 2026-11-25. On 2026-11-10 (build `95c86a8d`, 3 launches) MemSage reported the control's
-peak exactly, 9,832.5 MiB, also in backward of step 2 (steady 9,750.7 MiB); its largest site was
-`Qwen2MLP.forward:46`, 1,434,451,968 B (14%). Neither report names a finding; both carry
-`NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- It shows the exact peak and that the parameters and Adam states are its largest holders.
-- It does not show their dtype, or say that a bf16 load would halve them.
-- Both variants peak in backward; the amplification shows by comparing the two reports.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-10 | `95c86a8d` | bug and control without MemSage, 3 each | 6/6 reproduced, identical peak bytes |
-| 2026-11-10 | `95c86a8d` | bug under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-10 | `95c86a8d` | control under `run --torch` x3 | 3/3 exact peak in backward, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak in backward; parameters and Adam states named |

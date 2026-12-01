@@ -83,76 +83,66 @@ Model-size sweep (one launch per arm): 1024 x 8, vocab 8,192, batch 8 x 512: +0.
 
 **Reported.** `memsage perf` gives an `allocator` step-time verdict on every bug launch: CUDA memory
 calls take 30.3-30.7% of the step, and the verdict names `transformers/trainer.py:3241` as calling
-`torch.cuda.empty_cache()` every step, with the change to try "remove that call". On every fixed launch
-it gives no verdict. These are memsage perf (step time) findings, not memory findings.
+`torch.cuda.empty_cache()` every step, with the change to try "remove that torch.cuda.empty_cache()
+call". These are memsage perf (step time) findings, not memory findings.
 
 ### How it was run
 
-`memsage perf -q` on the Trainer job, 3 launches per arm, 2026-11-23; reports read with `memsage
-report --json`. The job ends by itself after 240 steps, before perf's default stop.
+`memsage perf -q` on the Trainer job, 3 bug launches, 2026-11-23; the job ends by itself after 240
+steps, before perf's default stop. CUDA memory calls 30.3%, 30.5% and 30.7% of step time, the
+`allocator` verdict naming the site in each. On an earlier build (2026-11-22) the verdict
+said "the program calls torch.cuda.empty_cache() every step" without the site, because every
+`Trainer.train()` also calls it once before step 1 (accelerate's `release_memory`); the
+later build names the per-step site.
 
 | | |
 |---|---|
-| MemSage | 1.0.0, MemSage build `3f0e6884`, with MemScope analysis and the deep provider |
+| MemSage | with MemScope analysis and the deep provider |
 | Python | CPython 3.12.7 |
 | PyTorch | 2.9.1+cu128 |
-| Libraries | transformers 4.41.2 (bug) / 4.41.2 + PR #31530 (fixed); accelerate 0.30.1 |
+| Libraries | transformers 4.41.2; accelerate 0.30.1 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-| | Bug |
-|---|---|
-| Median iteration, without MemSage, same run | 242.74, 243.90, 244.88 ms |
-| A (CUDA memory calls) | 30.3, 30.5, 30.7% |
-| Verdict | `allocator`, 3/3, naming the call site |
+Not run for this case.
 
-The verdict ends:
+### memsage preflight report
 
-```text
-…/transformers/trainer.py:3241 calls torch.cuda.empty_cache() every step.
-```
+Not run for this case.
 
-On the earlier MemSage build `495fd287` (2026-11-22), the same split was recorded: A 30.2-30.7%, all of
-it `cudaFree`, 3.75 calls per step, 761 segment releases over 203 judged steps, 0 retries; and the
-verdict, verbatim:
+### memsage perf report
+
+2026-11-23, `memsage perf -q` on the bug arm, launch #0. The full rendered
+report:
 
 ```text
-Each step spends 31% of its time in CUDA memory calls; the caching allocator released 761 segments; the program calls torch.cuda.empty_cache() every step. At most 31% shorter steps. Change to try: remove the torch.cuda.empty_cache() calls (each call releases the cache the next step allocates again).
+240 steps of the optimizer source, 203 eligible over 49.6 s
+Step time: 229–262 ms median (p90 229–262 ms) over 203 judged steps, without MemSage's own timed work (0.4% of step time); DataLoader wait 0.1%, CUDA sync and copy 47%, CUDA memory calls 30%, other 23%; GPU busy 98% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step spends 30% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 761 segments; transformers/trainer.py:3241 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+CUDA sync and copy: 47% of step time; calls per step: cudaStreamSynchronize 4, cudaMemcpyAsync 4; longest sites: transformers/trainer.py:2221 (Trainer._inner_training_loop) cudaStreamSynchronize 16.1 s, accelerate/utils/operations.py:158 (send_to_device) cudaStreamSynchronize 7.03 s; coverage: imports_patched; build Torch 2.9.1+cu128 (CUDA 12.8) not verified
+CUDA memory calls: 30% of step time; 0 allocator retries and 761 segment releases in 203 judged steps; torch.cuda.empty_cache() 203 calls
+MemSage's own timed work, taken out of the steps: 0.42% of step time (at most 5%; 207 ms: optimizer_step_post 158 ms, backward_boundary 20.7 ms, operation_entry 9.47 ms, …); estimated work left in them: 0.07% (at most 1%; CUDA hooks 5.35 ms, allocator tracing (estimated) 23.5 ms, pace callback 3.86 ms); a share can read up to 0.4% of itself high where that work overlapped time the host had spare; hook work on other threads: 39.7 µs
+Per optimizer step on this rank: batches 1 (178 steps), 0 (13 steps), 2 (12 steps); backward calls 1 (203 steps); rows 8 (178 steps), 16 (12 steps) (over 203 judged steps).
+Rows unknown in 13 steps (no_dataloader_batches 13)
+GPU queue (pace window, 16 instrumented steps), cuda:0: this process had no queued work median 8% (step thread in memory calls 33%, DataLoader 1%, sync 0%), queued incl. markers 92%; instrumented steps +0.3% against plain
+cuda:0: no GPU-queue finding (no_finding).
+cuda:0: the host was in a launch call with all earlier work finished in median 0% of the step's samples, counted within no queued work (an upper bound: a launch can start its work before it returns).
+cuda:0: timing bias (no-queued share of the faster samples minus the slower, by sampler delay) median +4 points over 16 steps, range -8 to +8; measured, not a gate.
+NVML: all 9 samples in the series bins overlapping the window were this job's alone.
 ```
 
-That build said "the program" instead of the site because every `Trainer.train()` has a second
-`empty_cache()` call, once before step 1 in accelerate's `release_memory`; its site table held
-`trainer.py:3241` with 240 calls against 1. Build `3f0e6884` names the site.
+Key lines:
+
+- "CUDA memory calls 30%" of step time, against 0.1% DataLoader wait: the allocator is the step-time
+  cost.
+- "1. Each step spends 30% of its time in CUDA memory calls ... the caching allocator released 761
+  segments; transformers/trainer.py:3241 calls torch.cuda.empty_cache() every step. Change to try:
+  remove that torch.cuda.empty_cache() call": the verdict names the line and the fix.
+- "torch.cuda.empty_cache() 203 calls" in 203 judged steps: once per step.
+- "no queued work median 8% (step thread in memory calls 33% ...)": the GPU stays busy, so the cost
+  shows as `cudaFree` waiting, not as GPU idle time.
 
 ### How MemSage points to the problem
 
-The report says that about 30% of each step is spent in CUDA memory calls and names the line, `transformers/trainer.py:3241`, that calls `torch.cuda.empty_cache()` every step, with "remove that call" as the change to try. Opening that line shows the unconditional call in `Trainer.training_step`, and removing it is exactly the upstream fix (PR #31530). On transformers versions that have it, the opt-in `torch_empty_cache_steps` keeps the call only when wanted.
-
-### Control
-
-Fixed arm, 3 launches on `3f0e6884`: median iterations 222.52, 223.71, 223.88 ms without MemSage;
-A 0.0%; no verdict, 3/3. (On `495fd287`: A 0.0%, S 94.5-95.2%, no verdict, 3/3.)
-
-### What the report does and does not say
-
-- It names the call and the line, and the right change. It does not show the size of the gain: the
-  earlier build's "at most 31% shorter steps" overstated the measured 8.3%, because `cudaFree` waits
-  for queued GPU work that the control waits for at its existing synchronization instead (bug S 48% +
-  A 31% against control S 95%). The newer build's verdict no longer gives an "at most" figure.
-- GPU busy was unavailable (`process_unverified`) in the launches, because other users' processes
-  were visible on the shared GPU; no GPU-bound context was given. On `3f0e6884`, 9 of 177 GPU samples
-  saw another user's process.
-- With a smaller model (65.7 ms steps), perf judged neither arm: its timed callback work was 2.04% (bug)
-  and 1.42% (fixed) of the step, over its 1% limit. On this host a Trainer job needs steps of roughly
-  150 ms or more to be judged.
-
-### Verification record
-
-| Date | MemSage | Arm | `memsage perf` launches | Outcome |
-|---|---|---|---|---|
-| 2026-11-22 | build `495fd287` | bug / fixed | 3 / 3 | `allocator` verdict without the site 3/3 / no verdict 3/3 |
-| 2026-11-23 | build `3f0e6884` | bug / fixed | 3 / 3 | `allocator` verdict naming `trainer.py:3241` 3/3 / no verdict 3/3 |
-| 2026-11-23 | a development build (`255da962`) | bug / fixed | 1 / 1 | the same verdicts |
-
-The workload under MemSage matched its arm in every launch (medians within 1% of the unmonitored runs).
+The report says that about 30% of each step is spent in CUDA memory calls and names the line, `transformers/trainer.py:3241`, that calls `torch.cuda.empty_cache()` every step, with "remove that call" as the change to try. Opening that line shows the unconditional call in `Trainer.training_step`, and removing it is exactly the upstream fix (PR #31530). On transformers versions that have it, the opt-in `torch_empty_cache_steps` keeps the call only when wanted. The report does not show the size of the gain: the 30% includes `cudaFree`'s wait for queued GPU work, which the step otherwise spends at its next synchronization, so removing the call shortened the median step from 244.29 to 224.03 ms (8.3%, Part 1), not by 30%.

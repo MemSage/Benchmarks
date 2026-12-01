@@ -79,81 +79,106 @@ Measured without MemSage; identical bytes in every launch (3 per variant).
 tracked by phase), placed it before the first backward of step 1, that is during the checkpoint load
 and not in training, and named the load as its owner: `FusedAdam._initialize_state:421 <-
 set_scaled_state <- load_state_dict`, 8,275.2 MiB. It gives no warning and does not say the state is
-allocated twice; that shows by comparison with the PR #7288 control (9,136.7 MiB, in a training step).
+allocated twice.
 
 ### How it was run
 
 `memsage run --torch` on the bug's resume process, one launch, 2026-11-25, in the case's own
-environment. The save run is a separate process and is not observed. An earlier verification on
-2026-11-10 with an older build ran the bug and the control three times each.
+environment, then `memsage report` on the capture. The save run is a separate process and is not
+observed. `memsage preflight` was not run. An earlier verification on 2026-11-10
+(three launches) gave the same peak, with the same allocation split into two 4,137.6 MiB sites.
 
-| | 2026-11-25 run | 2026-11-10 run |
-|---|---|---|
-| MemSage build | `30fe9325` (1.0.0, MemScope analysis and deep provider) | `95c86a8d` (1.0.0, MemScope analysis) |
-| Python | CPython 3.12.15 | CPython 3.12.15 |
-| PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
-| Libraries | Megatron-LM `204867ba`, TransformerEngine 2.20.2 (built against CUDA 13.0), Triton 3.8.0 | the same |
-| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | the same model |
+| | |
+|---|---|
+| MemSage build | MemScope analysis and deep provider |
+| Python | CPython 3.12.15 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | Megatron-LM `204867ba`, TransformerEngine 2.20.2 (built against CUDA 13.0), Triton 3.8.0 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-### What MemSage reported on the bug
+### memsage run report
 
-2026-11-25 (build `30fe9325`): exact peak 13,833.3 MiB, before the first backward of step 1 (the
-load); `FusedAdam._initialize_state:421 <- set_scaled_state <- load_state_dict`, 8,275.2 MiB.
-
-The 2026-11-10 rendered report (build `95c86a8d`), where the same allocation appeared as two
-4,137.6 MiB sites:
+`memsage run --torch`, launched 2026-11-25; the text is `memsage report --color never <capture>` on that capture (paths shortened).
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · overhead not measured   collector 16.9 ms CPU/s, peak RSS 79.1 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (no target process sample)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       3,164.6 MiB       highest resident memory of the training process
+  DataLoader      pass              worst of 1 measured: DataLoader 1, 0 workers x unavailable prefetch x 1.0 MiB per
+                                    batch
+
+GPU MEMORY
   GPU peak        13,833.3 MiB      highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  13,833.3 MiB      the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   15,114.0 MiB      allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
-                  13,831.3 MiB      tracked requested bytes; step 1 in forward; steady 9,125.7 MiB in forward (steps
-                                    2-3), +4,705.6 MiB; startup 13,831.3 MiB in forward
-    call site     4,137.6 MiB       FusedAdam._initialize_state:421 <- FusedAdam.set_scaled_state:383 <-
-                                    FusedAdam.load_state_dict:5; 30% of the peak; from step 1's startup peak
-    call site     4,137.6 MiB       FusedAdam._initialize_state:421 <- FusedAdam.set_scaled_state:383 <-
-                                    FusedAdam.load_state_dict:5; 30% of the peak
-    call site     1,034.4 MiB       FusedAdam._initialize_state:419 <- FusedAdam.set_scaled_state:383 <-
-                                    FusedAdam.load_state_dict:5; 7% of the peak
-    call site     1,034.4 MiB       FusedAdam._initialize_state:419 <- FusedAdam.set_scaled_state:383 <-
-                                    FusedAdam.load_state_dict:5; 7% of the peak
+                  13,831.3 MiB      tracked requested bytes; step 1 before the first backward; steady 9,125.7 MiB in
+                                    forward (steps 2-3), +4,705.6 MiB; startup 13,831.3 MiB before the first backward;
+                                    batches during step 1: attention_mask 1x1x1024x1024 bool, tokens 1x1024 int64,
+                                    labels 1x1024 int64, +2
+    TEMPORARY     5,524.1 MiB       40% of the peak
+    OPTIMIZER_STATE
+                  5,172.0 MiB       37% of the peak
+    ACTIVATION    2,100.8 MiB       15% of the peak
+    PARAMETER     1,034.4 MiB       7% of the peak
+    call site     8,275.2 MiB       FusedAdam._initialize_state:421 <- FusedAdam.set_scaled_state:383 <-
+                                    FusedAdam.load_state_dict:5; OPTIMIZER_STATE 4,137.6 MiB + TEMPORARY 4,137.6 MiB;
+                                    60% of the peak; from step 1's startup peak
+    call site     2,068.8 MiB       _ParamAndGradBuffer.__init__:1265 <- DistributedDataParallel.__init__:342 <-
+                                    _ddp_wrap:434; ACTIVATION; 15% of the peak
+    call site     2,068.8 MiB       FusedAdam._initialize_state:419 <- FusedAdam.set_scaled_state:383 <-
+                                    FusedAdam.load_state_dict:5; OPTIMIZER_STATE 1,034.4 MiB + TEMPORARY 1,034.4 MiB;
+                                    15% of the peak
+    call site     1,034.4 MiB       _ParamAndGradBuffer.__init__:1259 <- DistributedDataParallel.__init__:342 <-
+                                    _ddp_wrap:434; PARAMETER; 7% of the peak
     call site     352.2 MiB         cat_with_oom_fallback:140 <- apply_factory_merges:484 <- apply_factory_merges:495;
-                                    3% of the peak
-    other sites   3,135.2 MiB       23% of the peak
+                                    TEMPORARY; 3% of the peak
+  cuda:0 allocator at peak
+                  14,362.0 MiB      reserved; read at the boundary after step 1; allocated 8,371.7 MiB, active 8,371.7
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 5,990.3 MiB:
+                                    294.3 MiB in split blocks, 5,696.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (no target process sample)
+                                    outside the allocator: not judged (no target process sample)
+  cuda:0 outside the step
+                  11,762.5 MiB      tracked requested bytes, not in the step peaks; setup 11.0 MiB (until the first
+                                    training signal; includes step 1's forward); load 8,659.3 MiB at step 1; restore
+                                    11,762.5 MiB at step 1, 6 times; save 8,307.2 MiB at step 1, 37 times; setup's call
+                                    sites not known (step 1's recorded peak, 13,831.3 MiB, is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 802 entries in 1 sequences (matched by order); step 1 -> 2 match
+                                    confidence 36.0%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
 
-The 2026-11-10 run's live object section also said `LEAK CHECK INCONCLUSIVE` (no suspect; growth
-windows cut short), which is about growth, not this peak.
+Key lines:
+
+- `GPU peak        13,833.3 MiB`: the exact peak.
+- `step 1 before the first backward; steady 9,125.7 MiB in forward (steps 2-3), +4,705.6 MiB`: the peak is during the load, 4.7 GiB above every training step.
+- `call site     8,275.2 MiB       FusedAdam._initialize_state:421 <- FusedAdam.set_scaled_state:383 <- FusedAdam.load_state_dict`, `OPTIMIZER_STATE 4,137.6 MiB + TEMPORARY 4,137.6 MiB`: the load allocates the optimizer state anew, half of it temporary.
+- `call site     2,068.8 MiB       FusedAdam._initialize_state:419 <- ... load_state_dict`, again half `TEMPORARY`.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
 The report shows that the run's highest memory is during the checkpoint load, before any training
 step and 4.7 GiB above every training step, and that `FusedAdam.load_state_dict` allocated
-8,275.2 MiB of optimizer state there. Since the optimizer state already exists when it is loaded, a
-user is led to the load path allocating state anew instead of reusing it, which is what PR #7288
-changes.
-
-### Control
-
-Not rerun on 2026-11-25. On 2026-11-10 (build `95c86a8d`, 3 launches) MemSage reported the control's
-peak exactly, 9,136.7 MiB, in step 2's forward (steady 9,125.7 MiB), with the DDP grad buffer and
-`FusedAdam.initialize_state` as its largest sites (3 x 2,068.8 MiB). Neither report names a finding;
-both carry `NO SUSTAINED GROWTH`.
-
-### What the report does and does not say
-
-- It shows that the run's highest memory is before the first training step, 4.7 GiB above every
-  training step, and that TE `FusedAdam.load_state_dict` allocated most of it.
-- It does not tell the two `load_state_dict` calls apart, and does not say that the state is
-  allocated twice or that the fix avoids it.
-
-### Verification record
-
-| Date | Build | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-10 | `95c86a8d` | bug and control without MemSage, 3 each | 6/6 reproduced, identical bytes |
-| 2026-11-10 | `95c86a8d` | bug under `run --torch` x3 | 3/3 exact peak in step 1 (the load), all 8 steps captured |
-| 2026-11-10 | `95c86a8d` | control under `run --torch` x3 | 3/3 exact peak in a training step, all 8 steps captured |
-| 2026-11-25 | `30fe9325` | bug under `run --torch` x1 | exact peak during the load; `load_state_dict` site 8,275.2 MiB |
+8,275.2 MiB of optimizer state there, half of it marked TEMPORARY. Since the optimizer state already
+exists when it is loaded, a user is led to the load path allocating state anew instead of reusing it,
+which is what PR #7288 changes.

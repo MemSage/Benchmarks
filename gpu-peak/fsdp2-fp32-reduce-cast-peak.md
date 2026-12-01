@@ -65,42 +65,45 @@ FSDP's reduce buffers (1,536 vs 768 MiB) and the 272 MiB bf16 cast, less 16 MiB 
 
 **Reported.** `memsage run --torch` reported rank 0's exact GPU peak, 2,656.0 MiB, in backward, and
 showed the separate bf16 cast the issue points at as a site of its own, `_to_dtype_if_needed:177`,
-272.0 MiB, beside FSDP's reduce buffers. It gives no warning that the peak is too high; the excess
-shows by comparison with the bf16-reduce control.
+272.0 MiB, beside FSDP's reduce buffers. It gives no warning that the peak is too high.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25. The control was not rerun.
+One launch on 2026-11-25: two torchrun ranks, each under its own `memsage run --torch`; the report is
+rank 0's.
 
 | | |
 |---|---|
-| MemSage build | MemSage build `30fe9325` (1.0.0), MemScope analysis and deep provider |
+| MemSage build | MemScope analysis and deep provider |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | Triton 3.8.0, NCCL 2.30.7 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 |
 
-Earlier record (2026-11-20): two torchrun ranks, each under its own `memsage run --torch`, MemSage build
-`afb2c884` (1.0.0), stock build with MemScope analysis, driver 615.71.09.
+### memsage run report
 
-### What MemSage reported on the bug
-
-- GPU peak 2,656.0 MiB, exact, in backward (step 1).
-- `_to_dtype_if_needed:177`, 272.0 MiB: the separate bf16 cast of the fp32 reduce output.
-- `DefaultAllocMixin.allocate:59`, 1,536.0 MiB: the fp32 reduce-scatter input (1,024 MiB) and output
-  (512 MiB) of the embedding (earlier record).
-- Memory left after each step is flat; no growth.
-
-Rendered excerpt of rank 0 (2026-11-20 record, same peak and sites):
+`memsage run --torch`, bug program, 2026-11-25. The text below is
+`memsage report` on rank 0's capture.
 
 ```text
-NO SUSTAINED GROWTH
+memsage · torch · rank 0 · <host> · overhead not measured   collector 19.6 ms CPU/s, peak RSS 78.9 MiB
+────────────────────────────────────────────────────────────────────────────
+NO SUSTAINED GROWTH  outside-allocator memory not judged (too few points)
 No sustained CUDA growth over steps 3-8
+
+CPU MEMORY
+  host peak       2,981.6 MiB       highest resident memory of the training process
+
+GPU MEMORY
   GPU peak        2,656.0 MiB       highest allocated bytes observed during recorded step 1; includes the in-step
                                     maximum
+  allocator peak  2,656.0 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+                                    different moments; whole run
+  reserved peak   4,218.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
                   2,656.0 MiB       tracked requested bytes; step 1 in backward; steady 2,656.0 MiB in backward (steps
-                                    2-3), 0 MiB; startup 2,656.0 MiB in backward
+                                    2-3), 0 MiB; startup 2,656.0 MiB in backward; batches during step 1 unknown (no
+                                    batch from a DataLoader was seen)
     TEMPORARY     2,048.0 MiB       77% of the peak
     AUTOGRAD      304.0 MiB         11% of the peak
     INPUT         256.0 MiB         10% of the peak
@@ -115,7 +118,45 @@ No sustained CUDA growth over steps 3-8
     call site     32.0 MiB          Linear.forward:134 (torch) <- Model.build.<locals>.LanguageModelStem.forward:41 <-
                                     run:79 <- run; ACTIVATION; 1% of the peak
     other sites   48.0 MiB          2% of the peak
+  cuda:0 allocator at peak
+                  4,218.0 MiB       reserved; read at the boundary after step 1; allocated 608.0 MiB, active 608.0 MiB;
+                                    pending free 0 MiB (freed, waiting for other streams); cached free 3,610.0 MiB:
+                                    500.0 MiB in split blocks, 3,110.0 MiB other; outside the allocator unavailable (no
+                                    target process sample)
+  cuda:0 outside the allocator
+                  unavailable (too few points)
+                                    outside the allocator: not judged (too few points)
+  cuda:0 outside the step
+                  1,312.0 MiB       tracked requested bytes, not in the step peaks; setup 1,312.0 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 976.0 MiB of
+                                    reserved memory gained while it was open was not allocated (976.0 MiB free cache;
+                                    reserved 0 MiB -> 1,360.0 MiB, live back to 384.0 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 2,656.0 MiB,
+                                    is not setup's)
+  GPU peak baseline
+                  built             built at step 2: 118 entries in 5 sequences (matched by order); step 1 -> 2 match
+                                    confidence 98.2%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
+                                    confidence 100%)
+
+NEXT
+  → inspect holder entries and per-step detail
+    memsage report --verbose <capture>
+    machine-readable: memsage report --json <capture>
+    verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
 ```
+
+Key lines:
+
+- `GPU peak 2,656.0 MiB` and `step 1 in backward`: the exact peak and its phase.
+- `call site 1,536.0 MiB DefaultAllocMixin.allocate:59; TEMPORARY`: FSDP's fp32 reduce-scatter input
+  and output, three times the 512 MiB bf16 embedding gradient.
+- `call site 272.0 MiB _to_dtype_if_needed:177`: the separate cast of the fp32 reduce output back to
+  bf16.
+- `call site 512.0 MiB EmbeddingBackward0 ...`: the embedding gradient itself.
+
+### memsage preflight report
+
+Not run for this case.
 
 ### How MemSage points to the problem
 
@@ -124,24 +165,3 @@ The report shows FSDP's reduce buffers at three times the 512 MiB embedding grad
 and a separate dtype cast after the reduce tell a user that the gradient is being reduced in a wider
 dtype than it is stored in. That leads to the `reduce_dtype=fp32` policy on the embedding's group;
 reducing that group in bf16 halves the buffers, removes the cast and lowers the peak to 1,632.0 MiB.
-
-### Control
-
-Not rerun on 2026-11-25. In the 2026-11-20 record the control's rank-0 peak equalled its workload's,
-1,632.0 MiB, also in backward of step 1, with `allocate:59` at 768.0 MiB and no `_to_dtype_if_needed`
-site, 3/3 launches; rank 1 finalized with 8 steps in every launch.
-
-### What the report does and does not say
-
-- It gives the exact peak in backward, the reduce buffers and the cast with their sizes.
-- It does not state the buffers' dtype (fp32), or that reducing the embedding in bf16 halves them;
-  the verdict is about growth (`NO SUSTAINED GROWTH`) and names no finding.
-
-### Verification record
-
-| Date | Mode | Launches | Outcome |
-|---|---|---|---|
-| 2026-11-25 | `memsage run --torch`, bug | 1 | exact peak in backward; `_to_dtype_if_needed:177` 272.0 MiB |
-| 2026-11-20 | no MemSage, bug and control (2 ranks) | 3 + 3 | 6/6 reproduced, identical bytes |
-| 2026-11-20 | `memsage run --torch`, bug (2 ranks) | 3 | rank 0 exact peak in backward 3/3; rank 1 finalized 3/3 |
-| 2026-11-20 | `memsage run --torch`, control (2 ranks) | 3 | rank 0 exact peak in backward 3/3; rank 1 finalized 3/3 |
