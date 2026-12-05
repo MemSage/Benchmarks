@@ -284,6 +284,65 @@ Key lines:
   `UntypedStorage`, every step `[every path]`: the owner and the references to break.
 - `suggestion: break the cycle (a weakref, or clearing the back-reference when done)`.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.14.4, PyTorch 2.9.1+cpu, CPU workload. The capture rendered afterwards with `memsage report`.
+
+```text
+POTENTIAL LEAK
+  Potential leak at workload.py:57 in main: grew 1152.0 MiB over 22.956 s; 1,856.0 MiB held only through reference
+  cycles (768.0 MiB in 12 block(s) freed by the garbage collector during the run, not at refcount zero; 1,088.0 MiB in
+  17 object(s) reclaimed by a forced collection at exit) (pid 936897)
+    path from the cycle to the memory (class _save.<locals>.PyTorchPickler, in a cycle of 4 objects):
+      .persistent_id → function _save.<locals>.PyTorchPickler.persistent_id (serialization.py:1209)   [every path]
+      closure 'persistent_id' → function _save.<locals>.persistent_id (serialization.py:1159)   [every path]
+      closure 'serialized_storages' → dict   [every path]
+      ['0'] → UntypedStorage   [every path]
+  every path from a cycle to this memory goes through the references marked [every path]; without one of them it is
+  freed at refcount zero
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    936897   936895 root      1.1 GiB   64.2 MiB  complete  leak/pytor...
+
+analyses of pid 936897 (root):
+=== MemSage cycle-retained memory ===
+a forced collection reclaimed 1088.0 MiB across 17 tracked objects - memory the program was holding only through reference cycles
+#1   1088.0 MiB in 17 objects  allocated at workload.py:57 in main <- workload.py:114 in <module>
+   path from the cycle to the memory (class _save.<locals>.PyTorchPickler, in a cycle of 4 objects):
+     .persistent_id → function _save.<locals>.PyTorchPickler.persistent_id (serialization.py:1209)   [every path]
+     closure 'persistent_id' → function _save.<locals>.persistent_id (serialization.py:1159)   [every path]
+     closure 'serialized_storages' → dict   [every path]
+     ['0'] → UntypedStorage   [every path]
+   every path from a cycle to this memory goes through the references marked [every path]; without one of them it is freed at refcount zero
+   cycle shape: tuple -> cell (x126), cell -> dict (x52), function -> tuple (x40)
+   (break one of these edges - a weakref, or clearing the back-reference when done)
+
+=== MemSage cycle-pinned releases ===
+(released BY a collection rather than at refcount zero -
+ measured at the instant of death, not inferred afterwards)
+#1 allocated at workload.py:57 in main <- workload.py:114 in <module>  (native buffer)
+   [released by the garbage collector] 12 occurrences, 768.0 MiB total - freed when a collection ran, not at refcount zero, so a reference cycle was holding them
+   no probe landed on these before they were released, so the delay is not quantified (their being cycle-released is still measured, not inferred)
+   suggestion: break the cycle (a weakref, or clearing the back-reference when done) so the buffer is released at refcount zero instead of waiting for a collection
+   path from the cycle to the memory (class _save.<locals>.PyTorchPickler, in a cycle of 4 objects):
+     .persistent_id → function _save.<locals>.PyTorchPickler.persistent_id (serialization.py:1209)   [every path]
+     closure 'persistent_id' → function _save.<locals>.persistent_id (serialization.py:1159)   [every path]
+     closure 'serialized_storages' → dict   [every path]
+     ['0'] → UntypedStorage   [every path]
+   every path from a cycle to this memory goes through the references marked [every path]; without one of them it is freed at refcount zero
+host-memory analyses of pid 936897 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention, holders, holders; memsage report --verbose
+
+=== MemSage native memory growth (pid 936897) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at leak/pytorch-save-pickler-cycle/workload.py:57 (main)
+  grew 1152.0 MiB over 22.956 s; 1152.0 MiB live in 18 allocations at its highest point
+  tensor data in CPU memory, by the Python line that allocated it
+  called from: leak/pytorch-save-pickler-cycle/workload.py:114 (<module>)
+  held by: not searched; reference cycles held memory allocated at this line (see the cycle-retained memory or cycle-pinned releases above)
+```
+
 ### How MemSage points to the problem
 
 The `preflight` report says the memory is held only through reference cycles, which means it is

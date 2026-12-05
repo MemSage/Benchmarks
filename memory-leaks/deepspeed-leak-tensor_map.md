@@ -318,6 +318,83 @@ Key lines:
 - `insertion .../runtime/zero/linear.py:64 in LinearFunctionForZeroStage3.forward`,
   `12 insertions of 12 located insertions`: the line that adds them to the dict.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.9.1+cu128, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`).
+
+```text
+[...]
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocated bytes grew 82.2 MiB per step over steps 3-7
+
+IMPACT
+  growth          82.2 MiB/step     rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       81.0 MiB          24 blocks allocated in step 8, not freed by step 9
+  growth share    99%               of the 82.1 MiB growth in step 8 (not freed ÷ growth)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      2,037.7 MiB       tracked peak 2,037.7 MiB at step 10 in backward; by category below; the peak is the
+                                    highest bytes at an analysed point on this device; devices are never summed
+    ACTIVATION    1,272.0 MiB       62% of the tracked peak
+    INTERMEDIATE  392.6 MiB         19% of the tracked peak
+    AUTOGRAD      372.6 MiB         18% of the tracked peak
+    call site     438.1 MiB         NoGatherHandle.__init__:68 <- _no_gather_coalesced:873 <-
+                                    Init._convert_to_deepspeed_param.<loca; ACTIVATION; 22% of the tracked peak
+    call site     364.5 MiB         AccumulateGrad; AUTOGRAD; 18% of the tracked peak
+    call site     216.0 MiB         NewGELUActivation.forward:66 <- GPT2MLP.forward:240 <- GPT2Block.forward:305;
+                                    ACTIVATION; 11% of the tracked peak
+    call site     196.3 MiB         cross_entropy:3458 (torch) <- fixed_cross_entropy:40 <- ForCausalLMLoss:70 <-
+                                    GPT2LMHeadModel.fo; ACTIVATION; 10% of the tracked peak
+    call site     196.3 MiB         LogSoftmaxBackward0 ← cross_entropy:3458 (torch) <- fixed_cross_entropy:40 <-
+                                    ForCausalLMLoss:70; INTERMEDIATE; 10% of the tracked peak
+    call site     196.3 MiB         NllLossBackward0 ← cross_entropy:3458 (torch) <- fixed_cross_entropy:40 <-
+                                    ForCausalLMLoss:70 <-; INTERMEDIATE; 10% of the tracked peak
+    call site     72.0 MiB          Conv1D.forward:119 <- GPT2MLP.forward:239 <- GPT2Block.forward:305; ACTIVATION; 4%
+                                    of the tracked peak
+    call site     54.2 MiB          LinearFunctionForZeroStage3.forward:71 <- zero3_linear_wrap:127 <-
+                                    DoraLinearLayer.forward:155; ACTIVATION; 3% of the tracked peak
+    call site     54.0 MiB          DoraLinearVariant.forward:248 <- Linear.forward:1104 <- GPT2Attention.forward:185;
+                                    ACTIVATION; 3% of the tracked peak
+    call site     54.0 MiB          LinearFunctionForZeroStage3.forward:71 <- zero3_linear_wrap:127 <-
+                                    DoraLinearLayer.forward:163; ACTIVATION; 3% of the tracked peak
+    other sites   196.0 MiB         10% of the tracked peak
+  cuda:0 outside the step
+                  220.9 MiB         tracked requested bytes, not in the step peaks; setup 220.9 MiB; setup's call sites
+                                    not known (step 1's recorded peak, 1,226.6 MiB, is not setup's)
+  optimizer       DeepSpeedCPUAdam path unknown
+                                    configuration, not what executed
+
+POTENTIAL LEAK
+  Potential leak of GPU memory at runtime/zero/partition_parameters.py:68 __init__: CUDA allocated bytes grew 82.2 MiB
+  per step over steps 3-7 (pid 968906)
+
+EVIDENCE  observed
+  allocation site step 1 · no Python frame, allocated by autograd::engine::evaluate_function:
+                  torch::autograd::AccumulateGrad
+                  40.5 MiB (partial: partial from arming)
+                                    12 × 3.4 MiB; allocated since the recording started before the first optimizer step,
+                                    still live at the step-1 optimizer post-hook, process-wide; partial from arming
+  holder          deepspeed.runtime.zero.linear.tensor_map[<int>].grad
+                  41.6 MiB          module global; reaches 12 of 24 inspected of 24 surviving blocks
+  insertion       <external>/linear.py:64 in LinearFunctionForZeroStage3.forward
+                  12 insertions     of 12 located insertions
+  14 more recorded entries with --verbose
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch leak/deepspeed-leak-tensor_map/workload.py <same arguments>
+GPU training evidence and analysis: <capture>/training
+```
+
 ### How MemSage points to the problem
 
 Both reports show CUDA memory growing by the same 82.2 MiB every step and name the object holding it:

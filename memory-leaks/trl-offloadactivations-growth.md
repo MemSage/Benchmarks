@@ -303,6 +303,78 @@ Key lines:
 - `held by the optimizer, with no gradient at any step: unused.weight, unused.bias`: the model's unused
   branch, whose backward never runs.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.3, PyTorch 2.9.1+cu130, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`).
+
+```text
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocated bytes grew 32.0 MiB per step over steps 3-7
+
+IMPACT
+  growth          32.0 MiB/step     rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       32.0 MiB          1 block allocated in step 8, not freed by step 9
+  growth share    100%              of the 32.0 MiB growth in step 8 (not freed ÷ growth)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      527.8 MiB         tracked peak 527.8 MiB at step 10 in backward; by category below; the peak is the
+                                    highest bytes at an analysed point on this device; devices are never summed
+    ACTIVATION    329.1 MiB         62% of the tracked peak
+    INTERMEDIATE  64.0 MiB          12% of the tracked peak
+    TEMPORARY     61.5 MiB          12% of the tracked peak
+    INPUT         32.1 MiB          6% of the tracked peak
+    OPTIMIZER_STATE
+                  16.5 MiB          3% of the tracked peak
+    PARAMETER     12.3 MiB          2% of the tracked peak
+    AUTOGRAD      8.1 MiB           2% of the tracked peak
+    call site     329.1 MiB         Linear.forward:134 (torch) <- main.<locals>.ModelWithUnusedBranch.forward:84 <-
+                                    main:112 <- <mod; ACTIVATION; 62% of the tracked peak; copy at 527.8 MiB, 3.05e-05
+                                    MiB below the peak
+    call site     97.5 MiB          AddmmBackward0 ← Linear.forward:134 (torch) <-
+                                    main.<locals>.ModelWithUnusedBranch.forward:85 <-; TEMPORARY 61.5 MiB + INTERMEDIATE
+                                    32.0 MiB; 18% of the tracked peak
+    call site     40.4 MiB          AddmmBackward0 ← Linear.forward:134 (torch) <-
+                                    main.<locals>.ModelWithUnusedBranch.forward:87 <-; INTERMEDIATE 32.0 MiB + AUTOGRAD
+                                    8.1 MiB; 8% of the tracked peak
+    call site     32.0 MiB          main:106 <- <module>:159 <- <module>:23; INPUT; 6% of the tracked peak
+    call site     12.3 MiB          main:89 <- <module>:159 <- <module>:23; PARAMETER; 2% of the tracked peak
+    call site     8.3 MiB           Adam._init_group:177 (torch) <- main:118 <- <module>:159 <- <module>:23;
+                                    OPTIMIZER_STATE; 2% of the tracked peak
+    call site     8.3 MiB           Adam._init_group:181 (torch) <- main:118 <- <module>:159 <- <module>:23;
+                                    OPTIMIZER_STATE; 2% of the tracked peak
+  cuda:0 outside the step
+                  149.4 MiB         tracked requested bytes, not in the step peaks; setup 149.4 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 259.3 MiB, is not setup's)
+  optimizer       AdamW foreach (inferred)
+                                    configuration, not what executed
+
+POTENTIAL LEAK
+  Potential leak of GPU memory at leak/trl-offloadactivations-growth/workload.py:84 forward: CUDA allocated bytes grew
+  32.0 MiB per step over steps 3-7 (pid 996108)
+
+EVIDENCE  observed
+  allocation site step 1 · leak/trl-offloadactivations-growth/workload.py:84 in forward, allocated by aten::addmm
+                  41.1 MiB (partial: partial from arming)
+                                    3 blocks, most often 32.0 MiB (1 of them); allocated since the recording started
+                                    before the first optimizer step, still live at the step-1 optimizer post-hook,
+                                    process-wide; partial from arming
+  holder          trl.models.activation_offloading.OffloadActivations.__init__.get_tensor_id.self.tracker[<int>][*]
+                  32.0 MiB          closure; reaches 1 of 1 inspected of 1 surviving blocks
+  14 more recorded entries with --verbose; 1 holder roots not recorded
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch leak/trl-offloadactivations-growth/paced.py <same arguments>
+GPU training evidence and analysis: <capture>/training
+```
+
 ### How MemSage points to the problem
 
 The reports show CUDA memory growing 32.0 MiB every step, created at the model's forward line and held

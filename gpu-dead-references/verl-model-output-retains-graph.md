@@ -346,6 +346,61 @@ Key lines:
 - The dead-reference warning above it (transformers' `query_states`, `key_states`, `value_states` and two
   tiny locals) is other memory, not this bug; it does not name `output_lst`, which is read again.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch --steps 3` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.9.1+cu128, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`). New since the run above: the warning that FSDP2 holds 288.0 MiB of parameters twice (a shard group of size 1), and the late-release warning now also counts storages freed within the same backward. Neither is the case's bug; both are being checked.
+
+```text
+[...]
+preflight: WARN
+  Model bound automatically: FSDPPeftModelForCausalLM and AdamW (custom loop).
+  [warn] GPU memory held only by dead Python references
+      384.0 MiB is held only by locals the code does not read again, forward of step 3, at 2,762.7 MiB (514.0 MiB below the forward peak, 3,276.7 MiB):
+  query_states (128.0 MiB)  in transformers: modeling_qwen3.py:229 in Qwen3Attention.forward, held until the function returns; held inside transformers, reached from transformer_impl.py:1272 in FSDPEngineWithLMHead.forward_step
+    last read or written by scaled_dot_product_attention in forward of step 3
+  key_states (128.0 MiB)  in transformers: modeling_qwen3.py:229 in Qwen3Attention.forward, held until the function returns; held inside transformers, reached from transformer_impl.py:1272 in FSDPEngineWithLMHead.forward_step
+    last read or written by scaled_dot_product_attention in forward of step 3
+  value_states (128.0 MiB)  in transformers: modeling_qwen3.py:229 in Qwen3Attention.forward, held until the function returns; held inside transformers, reached from transformer_impl.py:1272 in FSDPEngineWithLMHead.forward_step
+    last read or written by scaled_dot_product_attention in forward of step 3
+  batch_num_tokens (0.0 MiB)  transformer_impl.py:643 in FSDPEngine.forward_backward_batch, held until the function returns
+    last read or written by item outside forward, backward and the optimizer step of step 3
+  loss (0.0 MiB)  transformer_impl.py:643 in FSDPEngine.forward_backward_batch, reassigned at line 643
+    last read or written by isfinite in backward of step 3
+      Checked over 3 steps (6 min 11 s).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [warn] GPU memory held across a peak after its last use
+      992.0 MiB of GPU memory stayed allocated across the peak of step 2 (5,714.0 MiB) after its last observed use:
+  128.0 MiB, last used by aten::add in the forward recomputed in backward of step 2; its release was requested in backward of step 2; holder unknown (not searched for after its last use); allocated at modeling_qwen3.py:276 in forward (aten::add) (2 times)
+  128.0 MiB, last used by detach in backward of step 2; its release was requested outside forward, backward and the optimizer step of step 3; held by the autograd graph of output_lst[2]['model_output']['log_probs'] (transformer_impl.py, in FSDPEngine.forward_backward_batch); allocated by aten::_to_copy (3 times)
+  128.0 MiB, last used by aten::add in the forward recomputed in backward of step 2; its release was requested outside forward, backward and the optimizer step of step 3; held by the autograd graph of output_lst[2]['model_output']['log_probs'] (transformer_impl.py, in FSDPEngine.forward_backward_batch); allocated at modeling_qwen3.py:371 in forward (aten::resize_) (3 times)
+  and 1 more
+      Checked over 3 steps (6 min 11 s).
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier. Where an output's autograd graph keeps it, freeing the output is not needed: store its detach(), and drop other references to the graph (such as the loss), if no later backward needs the graph. Where no holder is named and the last use was in backward: an output stored with its autograd graph (a loss, logits or log-probabilities appended to a list) can keep it. If no later backward needs the graph, store its detach() and drop other references to the graph, such as the loss. Where several storages of one kind were last used in backward and released later, not by autograd, something else kept them until then: the program's own hook, callback or a variable still referring to them, or a sharding library (FSDP, DeepSpeed ZeRO-3) whose reduce buffers, casts or gathered parameters stay allocated after their last use until a backward hook, a callback at the end of backward or its step frees them. MemSage does not see which. For a library's, check its settings that keep them (a separate reduce dtype, resharding, a limit on live parameters) and whether a newer release frees them after use. A retained autograd graph keeps its saved tensors the same way.
+  [warn] FSDP2 parameters held twice by an unshard copy
+      288.0 MiB of FSDP2 parameters held twice at the end of `base_model.model.model.layers.0`'s forward (every group unsharded at that moment, not only that module's): 13 parameters whose shard is already the whole parameter (a shard group of size 1), copied by FSDP's unshard into a new buffer with the same dtype and device (`base_model.model.model.embed_tokens.weight`, 64.0 MiB; `base_model.model.model.layers.0.self_attn.q_proj.base_layer.weight`, 32.0 MiB; `base_model.model.model.layers.0.self_attn.k_proj.base_layer.weight`, 32.0 MiB; …). A group that FSDP reshards after forward is copied again for its backward.
+      -> FSDP2 copies a shard at every unshard even when the shard is the whole parameter (PyTorch issue #201858). With one rank, run the model unwrapped, or with `DistributedDataParallel` in place of `replicate()`. Under `fully_shard`, a shard group of size 1 does not shard: shard over more ranks, or drop the wrapper on that dimension.
+  [pass] Requested optimizations that did not run
+      Attention ran a fused backend: aten::_scaled_dot_product_efficient_attention (16 calls). The forward's products ran on bfloat16: aten::mm (344 calls). Checkpointing recomputed in backward: aten::linear (672 calls), aten::as_strided (576 calls), aten::transpose (464 calls), aten::view (400 calls).
+      Checked over 3 steps (6 min 11 s).
+      note: torch 2.9.1+cu128 was observed, but the check was tested with torch 2.14.
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 3 (rank 0): NCCL 388.0 MiB, libcublas.so.12 16.3 MiB.
+      Where it was allocated:
+        NCCL 384.0 MiB in 192 allocations at initChannel (channel.cc:42, 45, 56) <- setupChannel (init.cc:602) <- initTransportsRank (init.cc:1151)
+        NCCL 4.0 MiB in 2 allocations at devCommSetup (init.cc:447, 449) <- initTransportsRank (init.cc:1255) <- ncclCommInitRankFunc (init.cc:1449)
+        libcublas.so.12 16.3 MiB in 6 allocations (no symbols)
+      Checked over 3 steps (6 min 11 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+      note: rank 0: 1 NCCL communicator with one rank holds 388.0 MiB of device memory on cuda:0 in a world of one rank, as of step 3: NCCL releases up to 2.32 give every one-rank communicator this cost; one with NVIDIA/nccl 75cf8f6f makes it cheap
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 3 steps (6 min 11 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (3 in all, 0.73 s per process); those steps ran with this memory freed
+      note: 4 of the program's own collections reached 1.0 MiB only with other threads' frees, which are not counted (260.1 MiB freed by other threads over the collections measured per thread)
+  [skip] 1 check not decided (why: --json): Losses, gradients and parameter updates with no learning signal
+preflight advisory reports: <capture>
+```
+
 ### How MemSage points to the problem
 
 The late-release warning tells the user that 768 MiB in six equal storages, made by the embedding and a

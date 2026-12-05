@@ -188,6 +188,25 @@ Key lines:
   `:505 (...py_str_dict)`: the other engine lines that build Python strings, dicts and responses for
   each request.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.14.10, CPU workload. MemSage's output from the service log, without the service's own log lines.
+
+```text
+POTENTIAL LEAK
+  Potential leak at src/interp.rs:1486 (pyreframework_engine::interp::SubInterpreterWorker::call_handler): grew 235.9
+  MiB over 204.356 s (pid 951496)
+  Potential leak at src/interp.rs:484 (pyreframework_engine::interp::py_str): grew 121.0 MiB over 204.356 s (pid 951496)
+  Potential leak at src/interp.rs:1089 (pyreframework_engine::interp::SubInterpreterWorker::build_sky_response): grew
+  70.5 MiB over 204.356 s (pid 951496)
+  Potential leak at src/interp.rs:1449 (pyreframework_engine::interp::SubInterpreterWorker::call_handler): grew 58.2 MiB
+  over 202.887 s (pid 951496)
+  Potential leak at src/interp.rs:505 (pyreframework_engine::interp::py_str_dict): grew 43.4 MiB over 204.356 s (pid
+  951496)
+  (6 more growing location(s) not shown (pid 951496))
+preflight advisory reports: <capture>
+```
+
 ### How MemSage points to the problem
 
 The `run` report names the accumulating object type, `_PyreResponse`, and says these responses are not

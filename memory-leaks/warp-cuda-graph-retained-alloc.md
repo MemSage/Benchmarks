@@ -272,6 +272,89 @@ Key lines:
 - `-> Free each array that a CUDA graph capture allocates and the program keeps ... Or allocate it
   once, before the capture, and reuse it.`: the workaround.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.9.1+cu128, NVIDIA RTX PRO 4500 Blackwell. The capture rendered afterwards with `memsage report`.
+
+```text
+preflight: WARN
+  Model bound automatically: Linear and SGD (custom loop).
+  [warn] GPU memory outside the PyTorch allocator
+      rank 0: GPU graph memory on cuda:0 grows 32.0 MiB/step over steps 2-5, in the same steps as allocations made during CUDA graph capture and never freed (warp.so: 3.0 MiB requested), as of step 5.
+        allocated at warp.so+0x977fbd <- warp.so+0x9e046e <- wp_alloc_device_async <- _src/context.py:3458 in CudaMempoolAllocator.allocate (4.0 MiB requested, never freed)
+        allocated at warp.so+0x977fbd <- warp.so+0x9e046e <- wp_alloc_device_async (1.0 MiB requested, never freed)
+      Outside the allocator at step 5, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.12 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.12 16.3 MiB in 6 allocations (no symbols)
+      Checked over 5 steps (3.4 s).
+      -> Free each array that a CUDA graph capture allocates and the program keeps, once it is no longer needed: it outlives the graph, and destroying the graph does not free it. Or allocate it once, before the capture, and reuse it.
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (3.4 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.30 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Requested optimizations that did not run
+
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+IMPACT
+  GPU growth      none seen         10 steps watched
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      17.3 MiB          tracked peak 17.3 MiB at step 1 in optimizer; this run's optimizer: SGD foreach
+                                    (inferred); fused=True is an option to compare; by category below, from step 1's
+                                    startup peak; the peak is the highest bytes at an analysed point on this device;
+                                    devices are never summed
+    ACTIVATION    9.1 MiB           53% of the tracked peak
+    AUTOGRAD      8.1 MiB           47% of the tracked peak
+    call site     9.1 MiB           Linear.forward:134 (torch) <- main.<locals>.cycle:93 <- main:100 <- <module>:114;
+                                    ACTIVATION; 53% of the tracked peak; from step 1's startup peak
+    call site     8.1 MiB           AddmmBackward0 ← Linear.forward:134 (torch) <- main.<locals>.cycle:93 <- main:100 <-
+                                    <module>:11; AUTOGRAD; 47% of the tracked peak
+  cuda:0 outside the step
+                  9.1 MiB           tracked requested bytes, not in the step peaks; setup 9.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 17.3 MiB, is not setup's)
+  optimizer       SGD foreach (inferred)
+                                    configuration, not what executed
+
+EVIDENCE  observed
+  allocation site step 1 · leak/warp-cuda-graph-retained-alloc/workload.py:93 in cycle, allocated by aten::addmm
+                  9.1 MiB (partial: partial from arming)
+                                    2 blocks, most often 8.1 MiB (1 of them); allocated since the recording started
+                                    before the first optimizer step, still live at the step-1 optimizer post-hook,
+                                    process-wide; partial from arming
+  3 more recorded entries with --verbose
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+Configuration bytes, read at close: step limit, after step 5
+  trainable parameters, fp32 on cuda:0: 16.2 KiB (2 tensors)
+    of which outside the bound optimizers: none
+  frozen parameters: none
+  gradients on frozen parameters: none
+  optimizer state: none
+  storage bytes per device, each counted once; read in 0.00 s (sort 0.00 s), 2 items
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    973647   973639 root    748.1 MiB  747.6 MiB  complete  leak/warp-...
+c10 CPU and pinned allocations are also present in the host stream
+host-memory analyses of pid 973647 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention, holders, holders; memsage report --verbose
+
+=== MemSage native memory growth (pid 973647) ===
+4.2 MiB grew in stacks with no code to charge (only the C and C++
+ runtimes, Python, PyTorch, the CUDA driver or unreadable frames): not judged
+```
+
 ### How MemSage points to the problem
 
 The preflight warning connects two facts a user would not otherwise link: the driver's CUDA graph
