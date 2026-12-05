@@ -195,6 +195,34 @@ Key lines:
 - `Python caller: <frozen importlib._bootstrap>:491 (_call_with_frames_removed)`: the import, with
   no polars line.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --seconds 200` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.14.10, CPU workload. The capture rendered afterwards with `memsage report`. **This run reported no leak.** The run above did; the difference is being investigated.
+
+```text
+captured processes: incomplete
+       pid     ppid kind         peak    at exit  state  command
+    938332   938331 root     48.6 MiB   48.2 MiB  seconds  leak/polar...
+
+analyses of pid 938332 (root):
+=== MemSage holders ===
+Coverage: partial
+When: mid-run, at 10.0 s, over the completed growth window's survivors
+int  (18 of 18 proven, allocated at ?:?)
+  No root       : nothing the walk can read holds it; highest: dict -> int
+  Holder        : dict
+                : tuple[*]
+bytes  (11 of 11 proven, allocated at ?:?)
+  No root       : nothing the walk can read holds it; highest: list[*] -> bytes
+  Holder        : list[*]
+code  (1 of 1 proven, allocated at ?:?)
+  No root       : nothing the walk can read holds it; highest: function -> code
+  Holder        : function
+  Unexplained   : 1 of 1 sampled object(s) with 2 reference(s) no holder
+                  explains
+host-memory analyses of pid 938332 not shown (no finding, not judged, or information only): delayed frees, peak contributors, metadata tax, retention, holders; memsage report --verbose
+```
+
 ### How MemSage points to the problem
 
 The `run` report names a growing allocation in subinterpreters made by `os.environ.__setitem__`,

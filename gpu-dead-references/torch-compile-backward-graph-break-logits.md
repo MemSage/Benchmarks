@@ -330,6 +330,63 @@ Key lines:
 - `Model bound automatically: Model and AdamW (custom loop; found by the optimizer's parameters, since no
   call of the model was seen outside compiled code)`: why the check could run at all here.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.14.1+cu130, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`). The two "Delayed free" lines inside Inductor's generated code are new; they are not part of the bug and are being checked.
+
+```text
+[...]
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+MemSage WARNING: the capture ends at a record boundary with no trailer: it was cut short - a full disk, a process that died before the tracker finished, or a copy that did not complete
+preflight: WARN
+  Model bound automatically: Model and AdamW (custom loop; found by the optimizer's parameters, since no call of the model was seen outside compiled code).
+  [warn] GPU memory held only by dead Python references
+      128.0 MiB is held by torch.compile's resume frame after a graph break, not by your code, held through backward of step 2, and by nothing else at its end (this call's peak 1,056.5 MiB):
+  ___stack1 (128.0 MiB)  in torch_dynamo_resume_in_fused_forward_and_loss_and_backward_at_127, passed in by Dynamo at the graph break at scenario.py:127 (`logits = model.forward(input_ids)`)
+      Checked over 5 steps (1 min 15 s).
+      -> `del` cannot free it: torch.compile's generated resume function holds it, not a name in your code, until the compiled function returns. Call loss.backward() outside the compiled function, or remove the graph break at scenario.py:127. TORCH_LOGS=graph_breaks shows why the function breaks.
+  Delayed free at cnhtmcy6a6uzjmsu3jrrvsha3x6676cc6b5vzs24watv3c3sqic4.py:179 (Runner.call): `primals_3` holds 32.0 MiB
+  in 1 Tensor on cuda:0, 3% of the 1.0 GiB peak of tracked CUDA bytes on cuda:0; Runner.call does not read it after line
+  178 but keeps it until line 184 deletes it (pid 937212)
+  Delayed free at cnhtmcy6a6uzjmsu3jrrvsha3x6676cc6b5vzs24watv3c3sqic4.py:179 (Runner.call): `tangents_1` holds 32.0 MiB
+  in 1 Tensor on cuda:0, 3% of the 1.0 GiB peak of tracked CUDA bytes on cuda:0; Runner.call does not read it after line
+  178 but keeps it until line 186 deletes it (pid 937212)
+  [pass] GPU memory outside the PyTorch allocator
+      No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 5.
+      Outside the allocator at step 5, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.13 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 5 steps (1 min 15 s).
+      note: IPC imports were not judged: no IPC call was observed in a process with a step window (workers that never bind, such as torch.multiprocessing children, are not observed).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (1 min 15 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 1.29 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+```
+
 ### How MemSage points to the problem
 
 The warning says outright that the memory is held by `torch.compile`'s generated resume frame, not by

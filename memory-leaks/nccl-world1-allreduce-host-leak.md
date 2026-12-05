@@ -237,6 +237,31 @@ Key lines:
   stable/src/enqueue.cc:3014 (ncclEnqueueCheck(ncclInfo*)) < stable/src/collectives.cc:120
   (ncclAllReduce)`: the path from the PyTorch call into NCCL.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --seconds 600` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.11.0+cu130, NVIDIA RTX PRO 4500 Blackwell. The capture rendered afterwards with `memsage report`.
+
+```text
+POTENTIAL LEAK
+  Potential leak at stable/src/group.cc:730 (ncclGroupEndInternal(ncclSimInfo_v22200*)): grew 1140.2 MiB over 402.565 s
+  (pid 973856)
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    973856   973855 root      2.3 GiB    2.3 GiB  complete  leak/nccl-...
+host-memory analyses of pid 973856 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention, holders, holders; memsage report --verbose
+
+=== MemSage native memory growth (pid 973856) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at stable/src/group.cc:730 (ncclGroupEndInternal(ncclSimInfo_v22200*))
+  grew 1140.2 MiB over 402.565 s; 1859.1 MiB live in 12,183,880 allocations at its highest point
+  Python caller: torch/distributed/distributed_c10d.py:3068 (all_reduce)
+  called from: stable/src/enqueue.cc:3014 (ncclEnqueueCheck(ncclInfo*)) < stable/src/collectives.cc:120 (ncclAllReduce)
+  called from: stable/src/init.cc:2307 (ncclCommInitRankConfig)
+  held by: not searched (run again with --native-holders to search for what holds it)
+```
+
 ### How MemSage points to the problem
 
 The reports show host memory growing for as long as the program calls `all_reduce`, and the native

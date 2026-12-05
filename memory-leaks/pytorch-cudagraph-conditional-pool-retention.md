@@ -248,6 +248,111 @@ Key lines:
 - `Potential leak of GPU memory at torch/_ops.py:916 OpOverload.__call__`: the cuBLAS workspace
   (about 30 MiB per cycle), not the pool retention.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.14.1+cu130, NVIDIA RTX PRO 4500 Blackwell. The capture rendered afterwards with `memsage report`. The paced workload as above (arm A1, 20 cycles). New since the run above: a 128.0 MiB "held across a peak after its last use" warning, which is not part of the case's bug and is being checked.
+
+```text
+preflight: WARN
+  [warn] GPU memory held across a peak after its last use
+      128.0 MiB of GPU memory stayed allocated across the peak of the run (1,360.0 MiB) after its last observed use:
+  128.0 MiB, last used by aten::clone in the run; its release was requested in the run; holder unknown; allocated by aten::zeros
+      Checked over 0 steps, to process exit.
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 107 s. Separately, CUDA
+allocation floor growth opened over windows 3-11; latest recorded rate 4.9 MiB/s
+
+IMPACT
+  growth          4.9 MiB/s         CUDA allocation floor, 10 s windows 3-11, R² 0.99; latest recorded rate
+  not freed       384.0 MiB         allocated in the last 80 s, not freed for 5 s or more
+  collections     43                covered collections observed while it grew (full collections, automatic and
+                                    explicit)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  reserved, unused
+                  86.8 MiB/s        unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17
+                                    rises over 107 s; 10,412.0 MiB unused of 11,212.0 MiB reserved in the last window it
+                                    reported, partly used segments not counted; a release was attempted between 16 of
+                                    the rises, so a private pool that is still held (a CUDA graph's, a MemPool) is the
+                                    usual cause
+  cuda:0 outside the step
+                  1,360.0 MiB       tracked requested bytes, not in the step peaks; setup 1,360.0 MiB
+
+POTENTIAL LEAK
+  Potential leak of GPU memory: Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises
+  over 107 s; a release was attempted between 16 of the rises, so a private pool that is still held (a CUDA graph's, a
+  MemPool) is the usual cause (pid 966136)
+  Potential leak of GPU memory at torch/_ops.py:916 OpOverload.__call__: CUDA allocation floor growth opened over
+  windows 3-11; latest recorded rate 4.9 MiB/s (pid 966136)
+
+EVIDENCE  observed
+  allocation site torch/_ops.py:916 OpOverload.__call__
+                  384.0 MiB         12 blocks
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    966136   966124 root    387.0 MiB  386.0 MiB  complete  .../workload.py
+c10 CPU and pinned allocations are also present in the host stream
+
+analyses of pid 966136 (root):
+=== MemSage holders ===
+Coverage: complete
+list  (96 of 96 proven, allocated at leak/pytorch-cudagraph-conditional-pool-retention/workloads/workload.py:45 in pool_segs)
+  Root          : __main__.c
+                : via dict.c -> dict.orphan -> dict.segments -> list[*] ->
+                  dict.blocks -> list
+                : 4 of 24 climbed
+  Root          : __main__.c
+                : via dict.c -> dict.pool_after_reset -> dict.segments ->
+                  list[*] -> dict.blocks -> list[*] -> list
+                : 4 of 24 climbed
+  Root          : __main__.c
+                : via dict.c -> dict.pool_after_reset -> dict.segments ->
+                  list[*] -> dict.blocks -> list
+                : 4 of 24 climbed
+  Holder        : dict.blocks -> list[*]
+                : list[*] -> dict.blocks
+dict  (48 of 48 proven, allocated at leak/pytorch-cudagraph-conditional-pool-retention/workloads/workload.py:44 in pool_segs)
+  Root          : __main__.c
+                : via dict.c -> dict.pool_after_reset -> dict.segments ->
+                  list[*] -> dict
+                : 4 of 12 climbed
+  Root          : __main__.c
+                : via dict.c -> dict.pool_at_capture -> dict.segments -> list[*]
+                  -> dict
+                : 4 of 12 climbed
+  Root          : __main__.c
+                : via dict.c -> dict.orphan -> dict.segments -> list[*] -> dict
+                : 4 of 12 climbed
+  Holder        : list[*] -> dict.segments
+
+=== MemSage holders ===
+Coverage: complete
+When: mid-run, at 10.1 s, over the completed growth window's survivors
+str  (1899 of 1899 proven, allocated at lib/python3.12/linecache.py:139 in updatecache)
+  Root          : linecache.cache
+                : via dict.cache -> dict.<path> -> tuple[*] -> list[*] -> str
+                : 8 of 8 climbed
+  Holder        : list[*] -> tuple[*]
+host-memory analyses of pid 966136 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention; memsage report --verbose
+
+=== MemSage native memory growth (pid 966136) ===
+1.8 MiB grew in stacks with no code to charge (only the C and C++
+ runtimes, Python, PyTorch, the CUDA driver or unreadable frames): not judged
+```
+
 ### How MemSage points to the problem
 
 The reports say that GPU memory the allocator keeps reserved but no tensor uses grows by the same

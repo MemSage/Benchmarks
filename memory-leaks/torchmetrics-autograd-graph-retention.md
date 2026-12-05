@@ -286,6 +286,80 @@ Key lines:
 - `call site 160.0 MiB _mean_squared_error_update:31 <- MeanSquaredError.update:82 <-
   Metric._wrap_update.<locals>.wrap`: the call path, through torchmetrics' update wrapper.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.3, PyTorch 2.9.1+cu130, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`).
+
+```text
+[...]
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocated bytes grew 16.0 MiB per step over steps 3-7
+
+IMPACT
+  growth          16.0 MiB/step     rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       16.0 MiB          1 block allocated in step 8, not freed by step 9
+  growth share    100%              of the 16.0 MiB growth in step 8 (not freed ÷ growth)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      305.3 MiB         tracked peak 305.3 MiB at step 10 in backward; by category below; the peak is the
+                                    highest bytes at an analysed point on this device; devices are never summed
+    ACTIVATION    201.1 MiB         66% of the tracked peak
+    INPUT         32.0 MiB          10% of the tracked peak
+    TEMPORARY     32.0 MiB          10% of the tracked peak
+    INTERMEDIATE  16.0 MiB          5% of the tracked peak
+    AUTOGRAD      8.1 MiB           3% of the tracked peak
+    OPTIMIZER_STATE
+                  8.0 MiB           3% of the tracked peak
+    GRADIENT      4.0 MiB           1% of the tracked peak
+    PARAMETER     4.0 MiB           1% of the tracked peak
+    call site     160.0 MiB         _mean_squared_error_update:31 <- MeanSquaredError.update:82 <-
+                                    Metric._wrap_update.<locals>.wrap; ACTIVATION; 52% of the tracked peak; copy at
+                                    305.3 MiB, 3.05e-05 MiB below the peak
+    call site     44.1 MiB          AddmmBackward0 ← Linear.forward:134 (torch) <- main:84 <- <module>:130 <-
+                                    <module>:23; TEMPORARY 32.0 MiB + AUTOGRAD 8.1 MiB + GRADIENT 4.0 MiB; 14% of the
+                                    tracked peak
+    call site     32.0 MiB          main:82 <- <module>:130 <- <module>:23; INPUT; 10% of the tracked peak
+    call site     25.1 MiB          Linear.forward:134 (torch) <- main:84 <- <module>:130 <- <module>:23; ACTIVATION; 8%
+                                    of the tracked peak
+    call site     16.0 MiB          mse_loss:3885 (torch) <- main:85 <- <module>:130 <- <module>:23; ACTIVATION; 5% of
+                                    the tracked peak
+    call site     16.0 MiB          MseLossBackward0 ← mse_loss:3885 (torch) <- main:85 <- <module>:130 <- <module>:23;
+                                    INTERMEDIATE; 5% of the tracked peak
+    call site     4.0 MiB           Adam._init_group:177 (torch) <- main:94 <- <module>:130 <- <module>:23;
+                                    OPTIMIZER_STATE; 1% of the tracked peak
+    call site     4.0 MiB           Adam._init_group:181 (torch) <- main:94 <- <module>:130 <- <module>:23;
+                                    OPTIMIZER_STATE; 1% of the tracked peak
+    call site     4.0 MiB           main:58 <- <module>:130 <- <module>:23; PARAMETER; 1% of the tracked peak
+  cuda:0 outside the step
+                  109.1 MiB         tracked requested bytes, not in the step peaks; setup 109.1 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 153.3 MiB, is not setup's)
+  optimizer       AdamW foreach (inferred)
+                                    configuration, not what executed
+
+POTENTIAL LEAK
+  Potential leak of GPU memory at functional/regression/mse.py:31 _mean_squared_error_update: CUDA allocated bytes grew
+  16.0 MiB per step over steps 3-7 (pid 990728)
+
+EVIDENCE  observed
+  allocation site step 2 · leak/torchmetrics-autograd-graph-retention/workload.py:82 in main, allocated by
+                  aten::_to_copy
+                  32.0 MiB          2 × 16.0 MiB; allocated since the step-1 post-hook, still live at the step-2
+                                    optimizer post-hook, process-wide; covered
+  12 more recorded entries with --verbose
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch leak/torchmetrics-autograd-graph-retention/paced.py <same arguments>
+GPU training evidence and analysis: <capture>/training
+```
+
 ### How MemSage points to the problem
 
 The reports show a steady 16.0 MiB per step of CUDA memory that survives every step, all of it
