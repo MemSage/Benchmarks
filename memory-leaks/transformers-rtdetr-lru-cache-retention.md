@@ -93,7 +93,7 @@ per step) under the case's pacing wrapper, 5 s per step.
 ### memsage run report
 
 `memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
-report`.
+report`. Rendered again on 2026-12-04 with a development build of that day, the report is the same.
 
 ```text
 memsage · torch · overhead not measured   holder pass paused 590 ms, collector 20.2 ms CPU/s, peak RSS 77.7 MiB

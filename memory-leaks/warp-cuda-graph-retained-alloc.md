@@ -75,7 +75,7 @@ mode, with one PyTorch step per cycle (`--torch-steps`).
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | 2026-11-26 | 2026-11-27 |
+| MemSage build | captured 2026-11-30 with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | 2026-11-27 |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
 | Libraries | Warp at `604a8961`, built from source; CUDA toolkit 12.8 | same |
@@ -83,19 +83,32 @@ mode, with one PyTorch step per cycle (`--torch-steps`).
 
 ### memsage run report
 
-`memsage run --torch --no-live`, 2026-11-26, rendered afterwards with `memsage
-report`.
+`memsage run --torch --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`.
 
 ```text
-memsage · torch · overhead not measured   collector 28.2 ms CPU/s, peak RSS 82.4 MiB, attribution windows 127.4 ms
+memsage · torch · overhead not measured   collector 15.7 ms CPU/s, peak RSS 86.3 MiB, attribution windows 141.5 ms
 ────────────────────────────────────────────────────────────────────────────
 PERSISTENT GROWTH  judged from the sampled net NVML residual only
-GPU memory outside the PyTorch allocator grows ~34.1 MiB/s on cuda:0 (target-process NVML), ~34.1 MiB/step from step 2,
-sampled 16:41:17-16:41:47 UTC; sampled gap growth (net residual), not attributed since arming at step 34: nothing
+GPU memory outside the PyTorch allocator grows ~31.9 MiB/s on cuda:0 (target-process NVML), ~31.9 MiB/step from step 2,
+sampled 19:20:26-19:20:56 UTC; sampled gap growth (net residual), not attributed since arming at step 34: nothing
 allocated after arming survived the window
 
 CPU MEMORY
-  host peak       1,639.9 MiB       highest resident memory of the training process
+  host peak       1,633.2 MiB       highest resident memory of the training process
+  process peak    1,635.6 MiB       pid 121181's own highest resident memory (the kernel's high-water mark, VmHWM); it
+                                    ended without its last result (killed, or its connection lost); read from the record
+                                    it left; 57.4 MiB in big blocks were live when it stopped
+  peak sampled    1,635.6 MiB       highest RSS sampled at an allocation or a big block's free, 0 MiB below the
+                                    high-water mark; running then: Path.read_bytes (python3.12/pathlib.py:1020) ← main
+                                    (warp-cuda-graph-retained-alloc/workload.py:106) ← …
+  big at peak     329.1 MiB         blocks of 16.0 MiB or more live at the sampled peak: 271.7 MiB at Path.read_bytes
+                                    (python3.12/pathlib.py:1020) ← main (warp-cuda-graph-retained-alloc/workload.py:106)
+                                    ← …; 37.4 MiB at main.<locals>.cycle (warp-cuda-graph-retained-alloc/workload.py:93)
+                                    ← …; 20.0 MiB at LiveFacts.attach_cuda (bridge/live_facts.py:2305) ← …
+  big allocations 840.8 MiB         8 blocks of 16.0 MiB or more, by Python stack: 543.4 MiB in 2 at Path.read_bytes
+                                    (python3.12/pathlib.py:1020) ← main (warp-cuda-graph-retained-alloc/workload.py:106)
+                                    ← …; 260.0 MiB in 4 at LiveFacts.attach_cuda (bridge/live_facts.py:2305) ← …; 37.4
+                                    MiB in 2 at main.<locals>.cycle (warp-cuda-graph-retained-alloc/workload.py:93) ← …
 
 GPU MEMORY
   GPU peak        17.3 MiB          highest allocated bytes observed during recorded step 1; includes the in-step
@@ -119,9 +132,9 @@ GPU MEMORY
                                     in split blocks, 0 MiB other; outside the allocator unavailable (no target process
                                     sample)
   cuda:0 outside the allocator
-                  34.1 MiB/s        sampled gap growth (net residual), reserved stable at the sample's bracketing
-                                    boundaries: grows ~34.1 MiB/s on cuda:0 (target-process NVML), ~34.1 MiB/step from
-                                    step 2, sampled 16:41:17-16:41:47 UTC; not attributed since arming at step 34:
+                  31.9 MiB/s        sampled gap growth (net residual), reserved stable at the sample's bracketing
+                                    boundaries: grows ~31.9 MiB/s on cuda:0 (target-process NVML), ~31.9 MiB/step from
+                                    step 2, sampled 19:20:26-19:20:56 UTC; not attributed since arming at step 34:
                                     nothing allocated after arming survived the window
   cuda:0 outside the step
                   9.1 MiB           tracked requested bytes, not in the step peaks; setup 9.1 MiB (until the first
@@ -137,36 +150,15 @@ NEXT
     memsage report --verbose <capture>
     machine-readable: memsage report --json <capture>
     verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
-
-=== MemSage growth and object evidence ===
-╔════════════════════════════════════════════════════════════════════╗
-║  ⚠  POTENTIAL MEMORY LEAK DETECTED (1 suspect)                     ║
-║     Evidence: potential leak at Cuda.baseline_run                  ║
-║               (memsage/bridge/live_facts.py:1336) (allocated       ║
-║               without the GIL, sampled)                            ║
-╚════════════════════════════════════════════════════════════════════╝
-Suspect #1  [GROWING SITE]  Cuda.baseline_run (memsage/bridge/live_facts.py:1336) (allocated without the GIL, sampled)
-  Evidence      : potential leak at Cuda.baseline_run
-                  (memsage/bridge/live_facts.py:1336) (allocated
-                  without the GIL, sampled); in 1 growth window
-  Window 1      : about 11.4 MiB not freed of about 11.4 MiB allocated,
-                  estimated from 17 samples; retention not measured
-  Native stack  : 0x6000a9 (5 of 14 unwound samples)
-  Native stack  : 0x6000a9 (5 of 14 unwound samples)
-  Native stack  : 0x6000a9 (3 of 14 unwound samples)
-  Native stack  : 0x6000a9 (1 of 14 unwound samples)
-Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
 ```
 
 Key lines:
 
 - `PERSISTENT GROWTH judged from the sampled net NVML residual only` and `GPU memory outside the
-  PyTorch allocator grows ~34.1 MiB/s on cuda:0 (target-process NVML), ~34.1 MiB/step from step 2`:
+  PyTorch allocator grows ~31.9 MiB/s on cuda:0 (target-process NVML), ~31.9 MiB/step from step 2`:
   the leak's rate, about 32 MiB per cycle.
 - `not attributed since arming at step 34: nothing allocated after arming survived the window`: the
   report cannot say what allocates it.
-- The host-memory suspect, `Cuda.baseline_run (memsage/bridge/live_facts.py:1336)`, is in MemSage's
-  own code, not the bug.
 
 ### memsage preflight report
 
