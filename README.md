@@ -1,10 +1,10 @@
 # MemSage Verified Results
 
-These are 78 real bugs from open-source ML software. Each one was reproduced on a pinned
+These are 79 real bugs from open-source ML software. Each one was reproduced on a pinned
 environment and run under MemSage, and MemSage reported every one of them. The bugs come from
 PyTorch, DeepSpeed, NCCL, SGLang, vLLM, Hugging Face transformers / PEFT / TRL, Megatron-LM,
 Unsloth, Lightning, torchtune, verl, Lance, polars, PyO3 and others. Almost all of them were taken
-from public issue reports. 
+from public issue reports; [one](new-bugs/README.md) was new, found by MemSage and then reported upstream by us. 
 
 ## Results by category
 
@@ -19,7 +19,8 @@ from public issue reports.
 | [Configuration: a requested setting silently not applied](configuration/README.md) | 10 |
 | [Performance](performance/README.md) | 6 |
 | [Correctness: wrong results or corrupted state](correctness/README.md) | 2 |
-| **Total** | **78** |
+| [New bugs found by MemSage](new-bugs/README.md) | 1 |
+| **Total** | **79** |
 
 Each category's page lists its applications in a table, with one file per case. Every case file
 has two parts:
