@@ -71,11 +71,12 @@ in where each peak falls. The fix brings the peak to the level measured without 
 the line the issue names, `foreach_reduce:629`, as a site of its own: 1,024.0 MiB TEMPORARY, the size
 of the temporary. It gives no warning that the peak is too high.
 
-`memsage preflight --torch --steps 8` (2026-12-04) reports the same peak and site, `foreach_reduce:629`, 1,024.0 MiB TEMPORARY, and sees no GPU growth over the 8 steps; like `run`, it gives no finding about the peak. None of its checks fired (`preflight: no findings`); the report's own verdict is `NO VERDICT fixed --steps window`, as for any fixed step window.
+`memsage preflight --torch --steps 8` (2026-12-05) reports the same peak and site, `foreach_reduce:629`, 1,024.0 MiB TEMPORARY, and sees no GPU growth over the 8 steps; like `run`, it gives no finding about the divide temporary. It warns about a different, real duplicate in the same program: *FSDP2 parameters held twice by an unshard copy*, 1,024.0 MiB over the 4 parameters. The model is one `fully_shard` group on a one-rank mesh, so each shard is already the whole parameter, and FSDP2 still copies it at unshard ([pytorch/pytorch#201858](https://github.com/pytorch/pytorch/issues/201858), the bug of [fsdp2-replicate-unshard-copy](fsdp2-replicate-unshard-copy.md)). The report's own verdict is `NO VERDICT fixed --steps window`, as for any fixed step window.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25.
+`memsage run --torch` on the bug program, one launch, 2026-11-25; `memsage preflight --torch
+--steps 8` on the bug program, one launch, 2026-12-05 (below).
 
 | | |
 |---|---|
@@ -152,7 +153,7 @@ Key lines:
 
 ### memsage preflight report
 
-`memsage preflight --torch --steps 8`, bug program, 2026-12-04, one process. Earlier MemSage builds could not analyse an FSDP2 rank in this mode: FSDP2's parameters are DTensors, which the capture now reads through their local shard.
+`memsage preflight --torch --steps 8`, bug program, 2026-12-05, one process. Earlier MemSage builds could not analyse an FSDP2 rank in this mode: FSDP2's parameters are DTensors, which the capture now reads through their local shard.
 
 | | |
 |---|---|
@@ -163,8 +164,11 @@ Key lines:
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.112.07 |
 
 ```text
-preflight: no findings
+preflight: WARN
   Model bound automatically: FSDPSequential and SGD (custom loop).
+  [warn] FSDP2 parameters held twice by an unshard copy
+      1,024.0 MiB of FSDP2 parameters held twice when backward starts: 4 parameters whose shard is already the whole parameter (a shard group of size 1), copied by FSDP's unshard into a new buffer with the same dtype and device (`0.weight`, 256.0 MiB; `1.weight`, 256.0 MiB; `2.weight`, 256.0 MiB; …).
+      -> FSDP2 copies a shard at every unshard even when the shard is the whole parameter (PyTorch issue #201858). With one rank, run the model unwrapped, or with `DistributedDataParallel` in place of `replicate()`. Under `fully_shard`, a shard group of size 1 does not shard: shard over more ranks, or drop the wrapper on that dimension.
   [pass] GPU memory outside the PyTorch allocator
       No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 8.
       Outside the allocator at step 8, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.13 16.3 MiB.
@@ -175,8 +179,8 @@ preflight: no findings
   [pass] GPU memory freed only by garbage collection
       No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
       Checked over 8 steps (1.6 s).
-      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 0.51 s per process); those steps ran with this memory freed
-  [skip] 1 check not decided (why: --json): Parameters the optimizer never changed
+      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 0.50 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Losses, gradients and parameter updates with no learning signal
 
 ────────────────────────────────────────────────────────────────────────────
 NO VERDICT  fixed --steps window
@@ -217,7 +221,7 @@ EVIDENCE  observed
                                     1 × 1,024.0 MiB; allocated since the recording started before the first optimizer
                                     step, still live at the step-1 optimizer post-hook, process-wide; partial from
                                     arming
-  4 more recorded entries with --verbose
+  5 more recorded entries with --verbose
 
 NEXT
   → HTML report
@@ -228,7 +232,7 @@ NEXT
 
 Key lines:
 
-- `preflight: no findings`: no check fired on this program.
+- `[warn] FSDP2 parameters held twice by an unshard copy`: 1,024.0 MiB, the 4 parameters copied by FSDP2's one-rank unshard. A real duplicate, but a different bug from this case's divide temporary.
 - `GPU growth none seen 8 steps watched`: the growth check ran over the whole window and found none.
 - `GPU 0 peak 4,162.0 MiB` at step 1 in backward, the same peak `run` reports.
 - `call site 1,024.0 MiB foreach_reduce:629; TEMPORARY`: the temporary the issue names.
