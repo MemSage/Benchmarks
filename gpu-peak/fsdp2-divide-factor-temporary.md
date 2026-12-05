@@ -71,6 +71,8 @@ in where each peak falls. The fix brings the peak to the level measured without 
 the line the issue names, `foreach_reduce:629`, as a site of its own: 1,024.0 MiB TEMPORARY, the size
 of the temporary. It gives no warning that the peak is too high.
 
+`memsage preflight --torch --steps 8` (2026-12-04) reports the same peak and site, `foreach_reduce:629`, 1,024.0 MiB TEMPORARY, and sees no GPU growth over the 8 steps; like `run`, it gives no finding about the peak. None of its checks fired (`preflight: no findings`); the report's own verdict is `NO VERDICT fixed --steps window`, as for any fixed step window.
+
 ### How it was run
 
 `memsage run --torch` on the bug program, one launch, 2026-11-25.
@@ -150,7 +152,86 @@ Key lines:
 
 ### memsage preflight report
 
-Not run for this case.
+`memsage preflight --torch --steps 8`, bug program, 2026-12-04, one process. Earlier MemSage builds could not analyse an FSDP2 rank in this mode: FSDP2's parameters are DTensors, which the capture now reads through their local shard.
+
+| | |
+|---|---|
+| MemSage build | MemScope analysis and deep provider, built with CUDA 13.0 |
+| Python | CPython 3.12.8 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | NCCL 2.30.7 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.112.07 |
+
+```text
+preflight: no findings
+  Model bound automatically: FSDPSequential and SGD (custom loop).
+  [pass] GPU memory outside the PyTorch allocator
+      No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 8.
+      Outside the allocator at step 8, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.13 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 8 steps (1.6 s).
+      note: IPC imports were not judged: no IPC call was observed in a process with a step window (workers that never bind, such as torch.multiprocessing children, are not observed).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 8 steps (1.6 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 0.51 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Parameters the optimizer never changed
+
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+IMPACT
+  GPU growth      none seen         8 steps watched
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      4,162.0 MiB       tracked peak 4,162.0 MiB at step 1 in backward; by category below, from step 1's
+                                    startup peak; the peak is the highest bytes at an analysed point on this device;
+                                    devices are never summed
+    TEMPORARY     2,048.0 MiB       49% of the tracked peak
+    AUTOGRAD      1,056.0 MiB       25% of the tracked peak
+    ACTIVATION    802.0 MiB         19% of the tracked peak
+    INPUT         256.0 MiB         6% of the tracked peak
+    call site     2,048.0 MiB       DefaultAllocMixin.allocate:59; AUTOGRAD 1,024.0 MiB + TEMPORARY 1,024.0 MiB; 49% of
+                                    the tracked peak; from step 1's startup peak
+    call site     1,024.0 MiB       foreach_reduce:629; TEMPORARY; 25% of the tracked peak
+    call site     1,024.0 MiB       FSDPParam._init_sharded_param:340 (torch) <- run:78 <- run:71 <- main:115;
+                                    ACTIVATION 768.0 MiB + INPUT 256.0 MiB; 25% of the tracked peak
+    other sites   66.0 MiB          2% of the tracked peak
+  cuda:0 outside the step
+                  2,090.0 MiB       tracked requested bytes, not in the step peaks; setup 2,090.0 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 4,162.0 MiB, is not setup's)
+  optimizer       SGD foreach (inferred)
+                                    configuration, not what executed
+  FSDP2 policy    param_dtype not set, reduce_dtype not set, mesh 1
+                                    1 units
+
+EVIDENCE  observed
+  allocation site step 1 · no Python frame, allocated by aten::empty
+                  1,024.0 MiB (partial: partial from arming)
+                                    1 × 1,024.0 MiB; allocated since the recording started before the first optimizer
+                                    step, still live at the step-1 optimizer post-hook, process-wide; partial from
+                                    arming
+  4 more recorded entries with --verbose
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+```
+
+Key lines:
+
+- `preflight: no findings`: no check fired on this program.
+- `GPU growth none seen 8 steps watched`: the growth check ran over the whole window and found none.
+- `GPU 0 peak 4,162.0 MiB` at step 1 in backward, the same peak `run` reports.
+- `call site 1,024.0 MiB foreach_reduce:629; TEMPORARY`: the temporary the issue names.
 
 ### How MemSage points to the problem
 
