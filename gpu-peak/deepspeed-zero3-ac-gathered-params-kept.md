@@ -88,7 +88,7 @@ released.
 
 On both variants, `preflight` also warns about things that are not this bug. The same check names two
 64.0 MiB `aten::gelu` outputs of the recompute, held across each step's peak (128.0 MiB; the text
-report shows them as a single line giving the size of one). A separate check names the one-rank NCCL
+report shows them as a single line giving the size of one). They are a second, smaller DeepSpeed hold, not a false positive: each is the input of the MLP's `down` projection, which DeepSpeed's `LinearFunctionForZeroStage3` saves for backward (`ctx.save_for_backward(input, weight, bias)`) whether or not the weight needs a gradient; with the weight frozen, as here, its backward does not read that input. In a CPU test with DeepSpeed 0.19.9 and frozen weights, overwriting the saved bytes with NaN after the forward left the gradients bit-identical, and with PyTorch's `F.linear` instead the output was not retained after the forward. DeepSpeed's master still saves the input unconditionally. Each is 4,096 tokens x 8,192 x 2 bytes = 64 MiB; the report flags two, one for each of the block's two MLP calls. A separate check names the one-rank NCCL
 communicator DeepSpeed creates at world size 1, 388.0 MiB.
 
 ### How it was run
@@ -265,7 +265,7 @@ Key lines:
 
 - `Model bound automatically: Net and AdamW (custom loop; found through DeepSpeed ZeRO-3 ...)`: `preflight` found the model through DeepSpeed's ZeRO-3 optimizer, without any change to the program.
 - `[warn] GPU memory held across a peak after its last use`: `1,472.0 MiB in 46 storages (the largest 32.0 MiB), each last used by aten::matmul in backward of step 2; each released outside forward, backward and the optimizer step`. The report does not say what they are; by count and size they are consistent with the gathered frozen MLP weights (46 = 23 blocks x 2 weights, 32 MiB each), an inference.
-- `64.0 MiB, last used by LinearFunctionForZeroStage3 in the forward recomputed in backward`: two such outputs, on the control too; not this bug.
+- `64.0 MiB, last used by LinearFunctionForZeroStage3 in the forward recomputed in backward`: two such outputs, on the control too; not this bug, but a separate DeepSpeed hold (see the verdict).
 - `GPU 0 peak 2,939.1 MiB`: the report's summary peak, tracked at step 1 in backward; the warning's step 2 peak is the same 2,939.1 MiB. Its largest site is the same `NoGatherHandle.__init__:74` as in `run`.
 
 The control (PR #8482), run once the same way: no warning about storages like these. It shows the same
