@@ -68,8 +68,8 @@ slack in where each peak falls.
 ### Verdict
 
 **Reported.** `memsage preflight --torch --steps 8` (2026-12-05) warns on both ranks that GPU memory
-stayed allocated across the backward peak after its last use: 992.0 MiB in 31 storages of 32 MiB,
-each last used by `aten::to` in backward and released at the end of backward by a callback, not by
+stayed allocated across the backward peak after its last observed use: 992.0 MiB in 31 storages of
+32 MiB, each last used (as far as MemSage observed) by `aten::to` in backward and released at the end of backward by a callback, not by
 autograd. The same finding repeats at the peak of every step from 2 to 8, on both ranks. On the 1-D
 mesh (the control, run the same way) that check passes. The report does not say what the storages
 are or what holds them. Read with `run`'s report, which attributes 992.0 MiB (31 layers x 32 MiB) to
