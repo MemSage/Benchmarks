@@ -253,16 +253,19 @@ Key lines:
 
 ### memsage preflight --torch and run --torch reports
 
-One run of the bug per mode on 2026-12-04, launched with torchrun as one process (`diagnosis_w1.py
---steps 6000 --every 100`); CPython 3.12.15, PyTorch 2.11.0+cu130, NVIDIA RTX PRO 4500 Blackwell,
-driver 595.112.07.
+One run of the bug (PyTorch 2.11.0+cu130) per mode on 2026-12-04, and one of the control (PyTorch
+2.13.0+cu130) in the two modes that report the leak, launched with torchrun as one process
+(`diagnosis_w1.py --steps 6000 --every 100`); CPython 3.12.15, NVIDIA RTX PRO 4500 Blackwell, driver
+595.112.07.
 
-| Mode | Steps | Result |
-|---|---|---|
-| `preflight --torch` (default: 10 steps, checks over the first 5) | 10 | `Potential leak at distributed/tensor/_dispatch.py:694 (_try_replicate_spec_for_scalar_tensor): grew 121.9 KiB over 7.168 s` |
-| `preflight --torch --seconds 600` | 386 | No leak finding: Python object growth is judged only after MemSage's own checks end, and with `--seconds` they lasted to the end of the window |
-| `run --torch` | 6,000 | `POTENTIAL MEMORY LEAK DETECTED (3 suspects)`, #1 at `_dispatch.py:694` |
+| Mode | Steps | Bug (2.11.0) | Control (2.13.0) |
+|---|---|---|---|
+| `preflight --torch` (default: 10 steps, checks over the first 5) | 10 | `Potential leak at distributed/tensor/_dispatch.py:694 (_try_replicate_spec_for_scalar_tensor): grew 121.9 KiB over 7.168 s` | No leak finding; Python object growth judged over steps 5-10 |
+| `preflight --torch --seconds 600` | 386 | No leak finding: Python object growth is judged only after MemSage's own checks end, and with `--seconds` they lasted to the end of the window | not run |
+| `run --torch` | 6,000 | `POTENTIAL MEMORY LEAK DETECTED (3 suspects)`, #1 at `_dispatch.py:694` | No suspect, but the leak check is inconclusive: one of its two growth windows has no usable counts |
 
+So the default `preflight --torch` separates the bug from the fix: the leak on 2.11.0, nothing on
+2.13.0. `run --torch` names the bug's site, but its control result is inconclusive rather than clean.
 Under `--torch` the training loop runs much slower (386 steps in 600 s, against about 5,200 under
 plain `preflight`). For this leak, use `preflight --torch` in its default form, plain `preflight`, or
 `run --torch`.
