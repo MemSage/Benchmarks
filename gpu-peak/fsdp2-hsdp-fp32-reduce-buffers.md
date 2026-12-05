@@ -72,6 +72,8 @@ attributed the held buffers to FSDP's reduce-buffer allocator, `DefaultAllocMixi
 992.0 MiB INTERMEDIATE (31 layers x 32 MiB) plus 96.0 MiB TEMPORARY. It does not name the object that
 holds them, and gives no warning that the peak is too high.
 
+`memsage preflight --torch --steps 8` (2026-12-04) reports the same peak and site, `DefaultAllocMixin.allocate:59`, 992.0 MiB INTERMEDIATE plus 96.0 MiB TEMPORARY, and sees no GPU growth over the 8 steps; like `run`, it gives no finding about the peak. Its two warnings are not this bug: both ranks share one GPU (the case's setup), and the size-1 replicate dimension creates a one-rank NCCL communicator that holds 388.0 MiB on each rank. That check also reports its coverage as incomplete (three parts not checked, listed in the report).
+
 ### How it was run
 
 One launch on 2026-11-25: two torchrun ranks, each under its own `memsage run --torch`; the report is
@@ -159,7 +161,108 @@ Key lines:
 
 ### memsage preflight report
 
-Not run for this case.
+`memsage preflight --torch --steps 8`, bug program, 2026-12-04, two torchrun ranks; the report below is rank 0's (rank 1's is the same). Earlier MemSage builds could not analyse an FSDP2 rank in this mode: FSDP2's parameters are DTensors, which the capture now reads through their local shard.
+
+| | |
+|---|---|
+| MemSage build | MemScope analysis and deep provider, built with CUDA 13.0 |
+| Python | CPython 3.12.8 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | NCCL 2.30.7 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.112.07 |
+
+```text
+preflight: WARN
+  Model bound automatically: FSDPSequential and SGD (custom loop).
+  [warn] Ranks sharing one GPU
+      GPU cuda:0 (GPU-…) is used by 2 ranks on one host: rank 0 holds 2.7 GiB, and rank 1 holds 2.7 GiB on it too (PyTorch reserved memory, the largest at a sample).
+      Checked over 8 steps (8.0 s).
+      -> Each rank should keep its memory on its own GPU: call torch.cuda.set_device(local_rank) before any CUDA work, and load models with device_map={"": local_rank} or without device_map.
+  [warn] GPU memory outside the PyTorch allocator
+      rank 0: 1 NCCL communicator with one rank holds 388.0 MiB of device memory on cuda:0, as of step 8: one rank has no peer, so its transport buffers are never used.
+      Also (rank 1): 1 NCCL communicator with one rank holds 388.0 MiB of device memory on cuda:0, as of step 8: one rank has no peer, so its transport buffers are never used.
+      Outside the allocator at step 8, ranks 0-1 cuda:0: NCCL 1.5 GiB (2 communicators in the registry), libcublas.so.13 16.3 MiB.
+      Where it was allocated:
+        NCCL 768.0 MiB in 384 allocations at initChannel (channel.cc:44, 48, 60) <- setupChannel (init.cc:793) <- initTransportsRank (init.cc:1555)
+        NCCL 640.0 MiB in 64 allocations at ncclP2pAllocateShareableBuffer (transport/p2p.cc:228) <- p2pRecvProxySetup (transport/p2p.cc:724) <- proxyProgressAsync (proxy.cc:1587)
+        NCCL 128.0 MiB in 64 allocations at ncclP2pAllocateShareableBuffer (transport/p2p.cc:228) <- p2pSendProxySetup (transport/p2p.cc:707) <- proxyProgressAsync (proxy.cc:1587)
+        24.3 MiB in 10 more allocations elsewhere (see --json)
+      Checked over 8 steps (8.0 s).
+      Not checked: GPU memory outside the PyTorch allocator — some step boundaries had no complete, validated ledger snapshot, so the judged steps have gaps.
+      Not checked: GPU memory outside the PyTorch allocator — two imports of one shared allocation cannot be linked, so imported bytes may count it twice.
+      Not checked: GPU memory outside the PyTorch allocator — a PyTorch allocator segment matched no driver allocation the ledger saw.
+      -> Use an NCCL release with NVIDIA/nccl 75cf8f6f (one-rank communicators made cheap), or avoid NCCL for one-rank groups: skip their collectives, or create them with backend='gloo'. With NCCL_CUMEM_ENABLE=0 (or wherever cuMem is unavailable) NCCL also allocates its 512 MiB NET proxy pool for them.
+      note: rank 0: 128 VMM imported objects stayed open over the window on cuda:0 (long-lived sharing keeps its handles)
+      note: rank 1: 128 VMM imported objects stayed open over the window on cuda:0 (long-lived sharing keeps its handles)
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 8 steps (8.0 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (16 in all, 0.76 s per process); those steps ran with this memory freed
+  [skip] 2 checks not decided (why: --json): Redundant copies under sharding; Parameters the optimizer never changed
+
+
+memsage · torch preflight · snapshot · rank 0 · <host> · overhead not measured
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+IMPACT
+  GPU growth      none seen         8 steps watched
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      2,208.3 MiB       tracked peak 2,208.3 MiB at step 1 in backward; this run's FSDP2 policy: param_dtype
+                                    bfloat16, reduce_dtype float32, mesh 1x2 (replicate, shard); by category below, from
+                                    step 1's startup peak; the peak is the highest bytes at an analysed point on this
+                                    device; devices are never summed
+    INTERMEDIATE  992.0 MiB         45% of the tracked peak
+    AUTOGRAD      544.0 MiB         25% of the tracked peak
+    ACTIVATION    528.3 MiB         24% of the tracked peak
+    TEMPORARY     128.0 MiB         6% of the tracked peak
+    call site     1,088.0 MiB       DefaultAllocMixin.allocate:59; INTERMEDIATE 992.0 MiB + TEMPORARY 96.0 MiB; 49% of
+                                    the tracked peak; from step 1's startup peak
+    call site     512.0 MiB         _to_dtype_if_needed:177; AUTOGRAD; 23% of the tracked peak
+    call site     512.0 MiB         FSDPParam._init_sharded_param:340 (torch) <- run:41 <- run:71 <- main:115;
+                                    ACTIVATION; 23% of the tracked peak
+    call site     64.0 MiB          MmBackward0 ← Linear.forward:134 (torch) <- run:53 <- run:71 <- main:115; AUTOGRAD
+                                    32.0 MiB + TEMPORARY 32.0 MiB; 3% of the tracked peak
+    call site     32.0 MiB          Linear.forward:134 (torch) <- run:53 <- run:71 <- main:115; ACTIVATION; 1% of the
+                                    tracked peak
+  cuda:0 outside the step
+                  1,040.0 MiB       tracked requested bytes, not in the step peaks; setup 1,040.0 MiB (until the first
+                                    training signal; includes step 1's forward); at its end reading, 562.0 MiB of
+                                    reserved memory gained while it was open was not allocated (562.0 MiB free cache;
+                                    reserved 0 MiB -> 1,114.0 MiB, live back to 552.0 MiB): held by the allocator, not
+                                    by the program; setup's call sites not known (step 1's recorded peak, 2,208.3 MiB,
+                                    is not setup's)
+  optimizer       SGD foreach (inferred)
+                                    configuration, not what executed
+  FSDP2 policy    param_dtype bfloat16, reduce_dtype float32, mesh 1x2 (replicate, shard)
+                                    32 units
+
+EVIDENCE  observed
+  allocation site step 1 · no Python frame, allocated by aten::_to_copy
+                  512.0 MiB (partial: partial from arming)
+                                    32 × 16.0 MiB; allocated since the recording started before the first optimizer
+                                    step, still live at the step-1 optimizer post-hook, process-wide; partial from
+                                    arming
+  4 more recorded entries with --verbose
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+```
+
+Key lines:
+
+- `GPU growth none seen 8 steps watched`: the growth check ran over the whole window and found none.
+- `GPU 0 peak 2,208.3 MiB` at step 1 in backward, the same peak `run` reports.
+- `call site 1,088.0 MiB DefaultAllocMixin.allocate:59; INTERMEDIATE 992.0 MiB + TEMPORARY 96.0 MiB`: the held reduce buffers.
+- `1 NCCL communicator with one rank holds 388.0 MiB`: a separate cost of the (1, 2) mesh's size-1 replicate dimension, not the reduce buffers.
 
 ### How MemSage points to the problem
 
