@@ -130,10 +130,10 @@ Measured without MemSage. Peaks are `torch.cuda.max_memory_allocated()` per step
 |---|---|---|
 | Standalone, torch 2.14.1+cu130 | 2,816.0 MiB | 2,688.0 MiB (−128.0 MiB, one block input) |
 | Standalone gradients | | bit-identical |
-| verl, torch 2.9.1+cu128, steps 2-3 | 1,956.0 MiB | 1,924.8 MiB (−31.1 MiB; one layer input is 32 MiB at 4096 tokens) |
+| verl, torch 2.9.1+cu128, steps 2-3 | 1,955.97 MiB | 1,924.84 MiB (−31.13 MiB; one layer input is 32 MiB at 4096 tokens) |
 | verl losses, gradients and final weights over 3 steps | | bit-identical (the baseline is bit-identical to itself in deterministic mode) |
 
-At the verl case's own length (16384 tokens) the held input is 128 MiB.
+In the recorded `preflight` run of the verl case, which uses 16384 tokens per micro-batch, the held input is 128 MiB.
 
 ### The other PyTorch finding in the same preflight launch
 
@@ -142,8 +142,8 @@ FSDP2 still copies each shard, which is already the whole parameter, at every un
 PyTorch bug, [pytorch/pytorch#201858](https://github.com/pytorch/pytorch/issues/201858) (fix
 [PR #202031](https://github.com/pytorch/pytorch/pull/202031), open), so it is not counted here. We
 added this case's evidence to that issue. Porting PR #202031 to 2.9.1 lowered verl's peak by exactly
-288.0 MiB, with bit-identical results. Both changes together lowered it from 1,956.0 MiB to
-1,636.8 MiB (−16%).
+288.0 MiB, with bit-identical results. Both changes together lowered it from 1,955.97 MiB to
+1,636.82 MiB (−16%).
 
 ### Limitations
 
