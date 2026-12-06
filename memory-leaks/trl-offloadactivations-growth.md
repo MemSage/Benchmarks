@@ -84,11 +84,12 @@ the fix clears. `preflight` gives it as a `POTENTIAL LEAK`.
 
 ### How it was run
 
-One run of the bug (workload W1) per mode, 2026-11-25, under the case's pacing wrapper.
+One run of the bug (workload W1) per mode under the case's pacing wrapper: `run` on 2026-11-30,
+`preflight` on 2026-11-25.
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | a MemSage development build | a MemSage development build of 2026-11-25 |
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | a MemSage development build of 2026-11-25 |
 | Pacing | 2.5 s per step | 1 s per step |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
@@ -97,11 +98,10 @@ One run of the bug (workload W1) per mode, 2026-11-25, under the case's pacing w
 
 ### memsage run report
 
-`memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
-report`.
+`memsage run --torch --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`.
 
 ```text
-memsage · torch · overhead not measured   holder pass paused 343 ms, collector 17.3 ms CPU/s, peak RSS 82.1 MiB
+memsage · torch · overhead not measured   holder pass paused 369 ms, collector 18.4 ms CPU/s, peak RSS 85.8 MiB
 ────────────────────────────────────────────────────────────────────────────
 PERSISTENT GROWTH  outside-allocator memory not judged (reserved changing)
 CUDA allocated bytes grew 32.0 MiB per step over steps 3-7
@@ -112,7 +112,21 @@ IMPACT
   growth share    100%              of the 32.0 MiB growth in step 9 (not freed ÷ growth)
 
 CPU MEMORY
-  host peak       1,346.7 MiB       highest resident memory of the training process
+  host peak       1,429.4 MiB       highest resident memory of the training process
+  process peak    1,427.8 MiB       pid 6881's own highest resident memory (the kernel's high-water mark, VmHWM); it
+                                    ended without its last result (killed, or its connection lost); read from the record
+                                    it left; 58.8 MiB in big blocks were live when it stopped
+  peak sampled    1,427.8 MiB       highest RSS sampled at an allocation or a big block's free, 0 MiB below the
+                                    high-water mark; running then: Signature.__str__ (python3.12/inspect.py:3334) ←
+                                    <module> (torch/_export/serde/schema.py:240) ← …
+  big at peak     298.8 MiB         blocks of 16.0 MiB or more live at the sampled peak: 260.0 MiB at
+                                    LiveFacts.attach_cuda (bridge/live_facts.py:2305) ← …; 38.7 MiB at
+                                    _multi_tensor_adam (torch/optim/adam.py:777) ← main
+                                    (trl-offloadactivations-growth/workload.py:118) ← …
+  big allocations 298.8 MiB         6 blocks of 16.0 MiB or more, by Python stack: 260.0 MiB in 4 at
+                                    LiveFacts.attach_cuda (bridge/live_facts.py:2305) ← …; 38.7 MiB in 2 at
+                                    _multi_tensor_adam (torch/optim/adam.py:777) ← main
+                                    (trl-offloadactivations-growth/workload.py:118) ← …
 
 GPU MEMORY
   GPU peak        2,128.3 MiB       highest allocated bytes observed during recorded step 60; includes the in-step
@@ -172,13 +186,6 @@ NEXT
     memsage report --verbose <capture>
     machine-readable: memsage report --json <capture>
     verify with a bounded diagnostic run (command template): memsage preflight --torch <your training command>
-
-=== MemSage growth and object evidence ===
-╔════════════════════════════════════════════════════════════════════╗
-║  NO LEAK DETECTED                                                  ║
-║     Evidence: no growing site in 2 growth windows                  ║
-╚════════════════════════════════════════════════════════════════════╝
-Status: NO LEAK DETECTED
 ```
 
 Key lines:
@@ -188,7 +195,6 @@ Key lines:
   activation created in the model's forward.
 - `holder trl.models.activation_offloading.OffloadActivations.__init__.get_tensor_id.self.tracker[<int>][*]`,
   `closure`: the offloading tracker keeps the activation.
-- `NO LEAK DETECTED`: the growth-window section covers host memory; the finding is in CUDA memory.
 
 ### memsage preflight report
 

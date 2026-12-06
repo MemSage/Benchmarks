@@ -64,11 +64,11 @@ half the growth. `memsage preflight` reported a `POTENTIAL LEAK` at `src/pages.c
 ### How it was run
 
 One run of the bug per mode, plain (host-memory) modes, on the case's `leak7_test.py` importing polars
-into a new subinterpreter each round.
+into a new subinterpreter each round: `run` on 2026-11-30, `preflight` on 2026-11-27.
 
 | | `run --no-live` | `preflight` |
 |---|---|---|
-| MemSage build | 2026-11-26 | 2026-11-27 |
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | 2026-11-27 |
 | Rounds | 1,500 | 300 |
 | Python | CPython 3.14.10 | CPython 3.14.10 |
 | Libraries | polars 1.43.2 from the fork | same |
@@ -76,49 +76,48 @@ into a new subinterpreter each round.
 
 ### memsage run report
 
-`memsage run --no-live`, 2026-11-26, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`. The program
+exited 0.
 
 ```text
-memsage · run · overhead not measured   collector 7.5 ms CPU/s, peak RSS 45.7 MiB
+memsage · run · overhead not measured   collector 10.2 ms CPU/s, peak RSS 36.1 MiB
 ────────────────────────────────────────────────────────────────────────────
-NO VERDICT  host-only run
-Host memory and processes were recorded; torch is not importable here, so CUDA was not recorded
 
 CPU MEMORY
-  host peak       316.6 MiB         highest sampled cgroup usage across the run (every process in it); latest cgroup
+  host peak       320.5 MiB         highest sampled cgroup usage across the run (every process in it); latest cgroup
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-rbbd5c263e6424a9c838eb0c2d992d8df.scope, now 82.7 MiB; least headroom 40,877.3
+                                    run-rfc8ddd96fbd944ff95e58fe67d681cf3.scope, now 72.7 MiB; least headroom 40,887.3
                                     MiB at
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-rbbd5c263e6424a9c838eb0c2d992d8df.scope
+                                    run-rfc8ddd96fbd944ff95e58fe67d681cf3.scope
+  process peak    277.6 MiB         the root process's own highest resident memory (the kernel's high-water mark, VmHWM)
+  peak sampled    277.3 MiB         highest RSS sampled at an allocation or a big block's free, 0.3 MiB below the
+                                    high-water mark; running then: no Python stack (other interpreter)
 
 WINDOWS
-  windows         2 opened          1 deferred
+  windows         2 opened          2 deferred
   results         3 retained        0 evicted
   window 1        host_growth       sites ok
-  window 2        host_growth       interrupted: exit; holders ok, sites ok
-  window 2 site 1 8.3 MiB           _Environ.__setitem__ (<frozen os>:715) <- <module>
+  window 2        host_growth       holders ok, sites ok
+  window 2 site 1 12.3 MiB          _Environ.__setitem__ (<frozen os>:715) <- <module>
                                     (polars/__init__.py:46) (estimated from
                                     samples)
-  window 2 site 2 0.0009 MiB        _rss_bytes (memsage/engine/host_root.py:90) <-
-                                    HostLayer.snapshot
-                                    (memsage/engine/host_root.py:192)
-  window 2 site 3 0.00073 MiB       <module>
+  window 2 site 2 0.8 MiB           _compile_bytecode (<frozen importlib._bootstrap_external>:511) <-
+                                    SourceLoader.get_code (<frozen importlib._bootstrap_external>:892) (estimated from
+                                    samples)
+  window 2 site 3 0.5 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
+                                    FrozenImporter.exec_module (<frozen importlib._bootstrap>:1178) (estimated from
+                                    samples)
+  window 2 site 4 0.4 MiB           create
                                     (
-                                    leak7_test.py) <- run
-                                    (memsage/engine/target.py:104)
-  window 2 site 4 0.00046 MiB       _rss_bytes
-                                    (memsage/engine/_bootstrap/
-                                    _memsage_engine.py:920) <- costs
-                                    (memsage/engine/_bootstrap/
-                                    _memsage_engine.py:992)
-  window 2 site 5 0.00043 MiB       Interpreter.exec
-                                    (concurrent/interpreters/__init__.py:221) <- <module>
+                                    python3.14/concurrent/interpreters/__init__.py:65) <- <module>
                                     (
-                                    leak7_test.py)
+                                    source/leak7_test.py:20) (estimated from samples)
+  window 2 site 5 0.3 MiB           <module> (<frozen os>:55) <- FrozenImporter.exec_module (<frozen
+                                    importlib._bootstrap>:1179) (estimated from samples)
 
 PROCESSES
-  root            pid 1918725       ended, exit 0
+  root            pid 6425          ended, exit 0
   joined          0 processes       no other Python process joined
 
 NEXT
@@ -132,32 +131,32 @@ NEXT
 ║     Evidence: potential leak at _Environ.__setitem__ (<frozen      ║
 ║               os>:715) (in subinterpreters, sampled)               ║
 ╚════════════════════════════════════════════════════════════════════╝
-  Process       : resident memory grew about 96.6 MiB in 97 s (1.0 MiB/s,
+  Process       : resident memory grew about 113.7 MiB in 132 s (0.9 MiB/s,
                   steadily); up to 100% of a window's allocations were made in
                   interpreters MemSage does not cover. Not proof of a leak:
                   caches and fragmentation grow it too
 Suspect #1  [GROWING SITE]  _Environ.__setitem__ (<frozen os>:715) (in subinterpreters, sampled)
   Evidence      : potential leak at _Environ.__setitem__ (<frozen os>:715) (in
                   subinterpreters, sampled); in 2 growth windows
-  Window 1      : about 7.6 MiB not freed of about 7.6 MiB allocated, estimated
-                  from 29 samples; 100% of its first-half bytes kept (cut:
+  Window 1      : about 5.7 MiB not freed of about 5.7 MiB allocated, estimated
+                  from 22 samples; 100% of its first-half bytes kept (cut:
                   deadline)
-  Window 2      : about 8.3 MiB not freed of about 8.3 MiB allocated, estimated
-                  from 30 samples; 100% of its first-half bytes kept
-  Called from   : <module>
-                  (polars/__init__.py:46)
-                  <- _call_with_frames_removed (<frozen
-                  importlib._bootstrap>:491) <- _LoaderBasics.exec_module
-                  (<frozen importlib._bootstrap_external>:763)
+  Window 2      : about 12.3 MiB not freed of about 12.3 MiB allocated,
+                  estimated from 45 samples; 100% of its first-half bytes kept
+                  (cut: deadline)
+  Called from   : <module> (polars/__init__.py:46) <- _call_with_frames_removed
+                  (<frozen importlib._bootstrap>:491) <-
+                  _LoaderBasics.exec_module (<frozen
+                  importlib._bootstrap_external>:763)
   Native stack  : os_putenv in python3.14 <- _TAIL_CALL_CALL in python3.14 <-
                   _PyFunction_Vectorcall in python3.14 <- vectorcall_method in
-                  python3.14 (22 of 22 unwound samples)
+                  python3.14 (37 of 37 unwound samples)
 Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
 ```
 
 Key lines:
 
-- `Process : resident memory grew about 96.6 MiB in 97 s (1.0 MiB/s, steadily); up to 100% of a
+- `Process : resident memory grew about 113.7 MiB in 132 s (0.9 MiB/s, steadily); up to 100% of a
   window's allocations were made in interpreters MemSage does not cover`.
 - `Suspect #1 [GROWING SITE] _Environ.__setitem__ (<frozen os>:715) (in subinterpreters, sampled)`,
   `100% of its first-half bytes kept` in both windows: environment writes that are never freed.

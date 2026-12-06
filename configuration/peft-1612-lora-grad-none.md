@@ -78,8 +78,8 @@ the workload binds the PEFT model and AdamW; then `memsage report --json`. One l
 
 | | |
 |---|---|
-| MemSage | 2026-11-24; 2026-11-14; one-launch rerun on 2026-11-23 |
-| Python | CPython 3.12.15 |
+| MemSage | 2026-11-24; 2026-11-14; one-launch reruns on 2026-11-23 and 2026-12-04 |
+| Python | CPython 3.12.15; 3.12.8 for the 2026-12-04 rerun |
 | PyTorch | 2.9.1+cu130 |
 | Libraries | PEFT 0.10.0, mamba_ssm 2.3.2.post1, causal_conv1d 1.7.0, transformers 4.57.1 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell |
@@ -158,6 +158,47 @@ Key lines:
 - `Checked over 5 steps (5 microsteps, 4.6 s).`: every step of the window was judged.
 - `UNAVAILABLE  capture unavailable`: the GPU capture was not built into this runtime; E9 does not
   depend on it.
+
+### Rerun on 2026-12-04
+
+One bug launch (seed 7) on a MemSage build of 2026-12-04, the same command; the control was not
+rerun. The workload gave the same result (12 of 14 adapters with `grad None` at every step, loss
+4.875 to 4.732). This build prints a shorter report. The launch's standard error, with the output directory written as `<output>`:
+
+```text
+preflight: WARN
+  [warn] Trainable parameters that never got a gradient
+      Parameters expected to train were never eligible for an update.
+        backbone.layers.0.mixer.in_proj.lora_A.default.weight
+        backbone.layers.0.mixer.in_proj.lora_B.default.weight
+        backbone.layers.0.mixer.out_proj.lora_A.default.weight
+        backbone.layers.0.mixer.out_proj.lora_B.default.weight
+        backbone.layers.0.mixer.x_proj.lora_A.default.weight
+        backbone.layers.0.mixer.x_proj.lora_B.default.weight
+        backbone.layers.1.mixer.in_proj.lora_A.default.weight
+        backbone.layers.1.mixer.in_proj.lora_B.default.weight
+        backbone.layers.1.mixer.out_proj.lora_A.default.weight
+        backbone.layers.1.mixer.out_proj.lora_B.default.weight
+        and 2 more (see --json)
+      Checked over 5 steps (5 microsteps, 16.1 s).
+      -> Find why each listed parameter has no gradient at its optimizer's steps, or declare it frozen, conditional or updated by another path.
+  [pass] Parameters the optimizer never changed
+      Every judged parameter changed at its optimizer's steps (2 parameter(s); 12 more never had a gradient and were not judged).
+      Checked over 5 steps (5 microsteps, 16.1 s).
+      Not checked: parameter updates — some parameters the optimizer holds never had a gradient, so whether they should have changed was not judged.
+      Not checked: parameter updates — some parameters had no sampled position with a non-zero gradient large enough not to round away.
+      note: held by the optimizer, with no gradient at any step: base_model.model.backbone.layers.0.mixer.in_proj.lora_A.default.weight, base_model.model.backbone.layers.0.mixer.in_proj.lora_B.default.weight, base_model.model.backbone.layers.0.mixer.x_proj.lora_A.default.weight and 9 more.
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (5 microsteps, 16.1 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.45 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Requested optimizations that did not run
+preflight advisory reports: <output>
+```
+
+E9 warns on the same 12 adapters, with measured coverage. The 2026-11-24 bug launches also printed
+PyTorch's warning "Deallocating Tensor that still has live PyObject references" during a backward
+(only under MemSage: no launch without it printed the warning). The 2026-12-04 launch did not print it.
 
 ### How MemSage points to the problem
 

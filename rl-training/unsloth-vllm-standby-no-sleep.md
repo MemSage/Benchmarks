@@ -273,6 +273,22 @@ Key lines:
 - "Checked over 1 step" next to "2 of 2 training steps": the counts disagree; the finding does not
   depend on them. The rest of the report (holders of a `pip list` child, the GC check) is unrelated.
 
+### Second launch with compilation on
+
+One more bug launch, 2026-12-04, with the same command and eager vLLM but without
+`TORCHDYNAMO_DISABLE`, so Unsloth compiles as it does by default. MemSage recorded torch inductor's
+compile worker and its 24 forks next to the training process. It reached the 20-minute limit after 1 completed optimizer update, so the report
+was read from the captures as the run left them.
+
+- **B17** gives the same warning: "The vLLM engine in this process (rank None) was built with sleep
+  enabled but is awake in 2 of 2 training steps, holding 27.8 GiB of GPU memory; no sleep call was
+  seen."
+- **Phase memory** (`memsage report --json`, check `phase_memory`): `pass` / `partial`, from the
+  training process's 265 samples in its `train` phase, with the engine awake. Device memory in use
+  (`device_used_bytes`) was 30,329,995,264 B at the first sample and at most 30,403,395,584 B. The
+  compile worker's 24 forks, which never bound a model, are left out of the merge. The text report
+  does not print a passing phase-memory check.
+
 ### How MemSage points to the problem
 
 The report says directly that the vLLM engine in the training process was built with sleep enabled, is awake during training, holds 27.9 GiB, and that no sleep call was seen. Its advice names `LLM.sleep()` / `wake_up()` and TRL's `GRPOConfig(vllm_enable_sleep_mode=True)`. A user who checks that flag in their run finds it False although they asked Unsloth for standby, which is the exact flag the upstream fix sets. The report does not say why the flag is unset (the version check in Unsloth's TRL patching).
