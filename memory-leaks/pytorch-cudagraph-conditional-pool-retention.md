@@ -83,6 +83,12 @@ memory, with the same pool explanation. Neither names the particular pool or wha
 report allocation growth at `torch/_ops.py:916`, the cuBLAS workspace kept in the pool, which is not
 the pool retention.
 
+A later `preflight --torch` rerun of the bug (2026-12-05) also warned that a 128.0 MiB storage stayed
+allocated across the run's peak after its last use. That is not this bug: it is the loop's carried
+input, which PyTorch's `while_loop_node` clones at capture and keeps until the call returns. It was a
+new bug, reported as [pytorch/pytorch#208324](https://github.com/pytorch/pytorch/issues/208324); see
+[pytorch-cudagraph-while-loop-carried-input-kept](../new-bugs/pytorch-cudagraph-while-loop-carried-input-kept.md).
+
 ### How it was run
 
 Both modes on the paced bug workload (arm A1, 20 cycles), one run per mode.
