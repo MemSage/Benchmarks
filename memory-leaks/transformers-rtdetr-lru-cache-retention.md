@@ -79,12 +79,19 @@ each model's weights to the GPU. `memsage preflight --torch` reported a `POTENTI
 
 ### How it was run
 
-One run of the bug per mode, 2026-11-25, on the training-step arm (A5: build, one AdamW step, delete,
-per step) under the case's pacing wrapper, 5 s per step.
+One run of the bug per mode on the training-step arm (A5: build, one AdamW step, delete, per step)
+under the case's pacing wrapper, 5 s per step: `run` on 2026-12-04 with 14 steps, `preflight` on
+2026-11-25 with the case's 12.
+
+`run` used a copy of the case's `w0_rtdetr.py` with arm A5's count raised from 12 to 14, nothing else
+changed. In a 12-step run the growth can be confirmed too late: in the 12-step `run` of the same day,
+MemSage's request to record the allocations was deferred, and the program ended one step before the
+surviving allocations were confirmed, so that report names no allocation site
+(`surviving unavailable allocation sites failed`).
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | a MemSage development build | a MemSage development build of 2026-11-25 |
+| MemSage build | a development build of 2026-12-04; the report was rendered with a development build of the same day | a MemSage development build of 2026-11-25 |
 | Python | CPython 3.12.15 | CPython 3.12 (patch version not recorded) |
 | PyTorch | 2.11.0+cu130 | 2.11.0+cu130 |
 | Libraries | transformers at `c1bcac7a` | same |
@@ -92,11 +99,10 @@ per step) under the case's pacing wrapper, 5 s per step.
 
 ### memsage run report
 
-`memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
-report`.
+`memsage run --torch --no-live`, 2026-12-04, 14 steps, rendered afterwards with `memsage report`.
 
 ```text
-memsage · torch · overhead not measured   holder pass paused 590 ms, collector 20.2 ms CPU/s, peak RSS 77.7 MiB
+memsage · torch · overhead not measured   holder pass paused 580 ms, collector 20.5 ms CPU/s, peak RSS 82.9 MiB
 ────────────────────────────────────────────────────────────────────────────
 PERSISTENT GROWTH  outside-allocator memory not judged (reserved changing)
 CUDA allocated bytes grew 165.7 MiB per step over steps 3-7
@@ -107,39 +113,57 @@ IMPACT
   growth share    101%              of the 162.0 MiB growth in step 9 (not freed ÷ growth)
 
 CPU MEMORY
-  host peak       2,224.6 MiB       highest resident memory of the training process
+  host peak       2,224.1 MiB       highest resident memory of the training process
+  process peak    2,224.1 MiB       pid 125333's own highest resident memory (the kernel's high-water mark, VmHWM); it
+                                    ended without its last result (killed, or its connection lost); read from the record
+                                    it left; 115.4 MiB in big blocks were live when it stopped
+  peak sampled    2,224.1 MiB       highest RSS sampled at an allocation or a big block's free, 0 MiB below the
+                                    high-water mark; running then: get_objects (memsage/gc_safe.py:23) ← …
+  big at peak     150.0 MiB         blocks of 16.0 MiB or more live at the sampled peak: 51.5 MiB at Tensor.__rpow__
+                                    (torch/_tensor.py:1155) ← build_2d_sinusoidal_position_embedding
+                                    (rt_detr_v2/modeling_rt_detr_v2.py:989) ← …; 43.9 MiB at _multi_tensor_adam
+                                    (torch/optim/adam.py:791) ← <module> (w14/w0_rtdetr.py:89) ← …; 34.7 MiB at
+                                    batch_norm (torch/nn/functional.py:2846) ← RTDetrV2Model.forward
+                                    (rt_detr_v2/modeling_rt_detr_v2.py:1502) ← …
+  big allocations 390.0 MiB         10 blocks of 16.0 MiB or more, by Python stack: 260.0 MiB in 4 at
+                                    LiveFacts.attach_cuda (bridge/live_facts.py:2341) ← …; 51.5 MiB in 2 at
+                                    Tensor.__rpow__ (torch/_tensor.py:1155) ← build_2d_sinusoidal_position_embedding
+                                    (rt_detr_v2/modeling_rt_detr_v2.py:989) ← …; 43.9 MiB in 2 at _multi_tensor_adam
+                                    (torch/optim/adam.py:791) ← <module> (w14/w0_rtdetr.py:89) ← …
 
 GPU MEMORY
-  GPU peak        2,785.8 MiB       highest allocated bytes observed during recorded step 12; includes the in-step
+  GPU peak        3,118.3 MiB       highest allocated bytes observed during recorded step 14; includes the in-step
                                     maximum
-  allocator peak  2,785.8 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
+  allocator peak  3,118.3 MiB       the allocator's own peak, not tied to a step; summed over devices, which may peak at
                                     different moments; whole run
-  reserved peak   3,078.0 MiB       allocator-reserved bytes, whole run; not added to allocated
+  reserved peak   3,408.0 MiB       allocator-reserved bytes, whole run; not added to allocated
   cuda:0 peak by phase
-                  2,741.5 MiB       tracked requested bytes; step 12 in forward; steady 1,265.3 MiB in forward (steps
-                                    2-3), +1,476.2 MiB; startup 924.8 MiB in backward; 9 later steps 10% above the
-                                    steady peak or in another phase; batches during step 12 unknown (no batch from a
+                  3,069.6 MiB       tracked requested bytes; step 14 in forward; steady 1,265.3 MiB in forward (steps
+                                    2-3), +1,804.2 MiB; startup 924.8 MiB in backward; 11 later steps 10% above the
+                                    steady peak or in another phase; batches during step 14 unknown (no batch from a
                                     DataLoader was seen); peak moved 1 times, last backward -> forward at step 2; usage
-                                    layer (matched by order): live through step 3 1,990.2 MiB, held across steps 49.5
-                                    MiB, periodic transient 690.0 MiB; taken at 2,729.7 MiB, 11.8 MiB below the tracked
+                                    layer (matched by order): live through step 3 2,318.2 MiB, held across steps 49.5
+                                    MiB, periodic transient 690.0 MiB; taken at 3,057.7 MiB, 11.8 MiB below the tracked
                                     peak
-    PARAMETER     1,956.1 MiB       71% of the peak
-    ACTIVATION    733.2 MiB         27% of the peak
-    call site     1,956.1 MiB       PreTrainedModel.to:3679 <- <module>:72 <- <module>:23; PARAMETER; 71% of the peak;
-                                    copy at 2,729.7 MiB, 11.8 MiB below the peak
+    PARAMETER     2,282.1 MiB       74% of the peak
+    ACTIVATION    734.3 MiB         24% of the peak
+    call site     2,282.1 MiB       PreTrainedModel.to:3679 <- <module>:72 <- <module>:23; PARAMETER; 74% of the peak;
+                                    copy at 3,057.7 MiB, 11.8 MiB below the peak
     call site     171.9 MiB         relu:1723 (torch) <- RTDetrResNetBottleNeckLayer.forward:230 <-
                                     RTDetrResNetStage.forward:267 <-; ACTIVATION; 6% of the peak
     call site     102.3 MiB         relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
-                                    RTDetrResNetBottleNeckLayer.forward:227; ACTIVATION; 4% of the peak
+                                    RTDetrResNetBottleNeckLayer.forward:227; ACTIVATION; 3% of the peak
     call site     58.6 MiB          Conv2d._conv_forward:548 (torch) <- RTDetrV2ConvNormLayer.forward:835 <-
                                     RTDetrV2RepVggBlock.for; ACTIVATION; 2% of the peak
     call site     50.0 MiB          relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
                                     RTDetrResNetEmbeddings.forward:112 <- R; ACTIVATION; 2% of the peak
-    other sites   390.8 MiB         14% of the peak
+    call site     49.2 MiB          Linear.forward:134 (torch) <- RTDetrV2MultiscaleDeformableAttention.forward:190 <-
+                                    RTDetrV2Decod; ACTIVATION; 2% of the peak
+    other sites   343.6 MiB         11% of the peak
   cuda:0 allocator at peak
-                  3,078.0 MiB       reserved; read at the boundary after step 12; allocated 2,576.0 MiB, active 2,576.0
-                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 502.0 MiB:
-                                    46.0 MiB in split blocks, 456.0 MiB other; outside the allocator unavailable (no
+                  3,408.0 MiB       reserved; read at the boundary after step 14; allocated 2,911.2 MiB, active 2,911.2
+                                    MiB; pending free 0 MiB (freed, waiting for other streams); cached free 496.8 MiB:
+                                    66.8 MiB in split blocks, 430.0 MiB other; outside the allocator unavailable (no
                                     target process sample)
   cuda:0 outside the allocator
                   unavailable (reserved changing)
@@ -161,14 +185,25 @@ GPU MEMORY
                                     RTDetrV2RepVggBlock.for; ACTIVATION; 6% of setup's peak
     call site     50.0 MiB          relu:1723 (torch) <- RTDetrResNetConvLayer.forward:67 <-
                                     RTDetrResNetEmbeddings.forward:112 <- R; ACTIVATION; 5% of setup's peak
-    other sites   383.3 MiB         41% of setup's peak
+    call site     49.2 MiB          Linear.forward:134 (torch) <- RTDetrV2MultiscaleDeformableAttention.forward:190 <-
+                                    RTDetrV2Decod; ACTIVATION; 5% of setup's peak
+    call site     24.6 MiB          multi_scale_deformable_attention_v2:111 <-
+                                    RTDetrV2MultiscaleDeformableAttention.forward:220 <- ; ACTIVATION; 3% of setup's
+                                    peak
+    call site     23.4 MiB          RTDetrV2RepVggBlock.forward:925 <- RTDetrV2CSPRepLayer.forward:953 <-
+                                    RTDetrV2HybridEncoder.forw; ACTIVATION; 3% of setup's peak
+    call site     19.5 MiB          silu:2397 (torch) <- SiLUActivation.forward:103 <- RTDetrV2RepVggBlock.forward:926
+                                    <- RTDetrV2CS; ACTIVATION; 2% of setup's peak
+    call site     18.8 MiB          _max_pool2d:835 (torch) <- RTDetrResNetEmbeddings.forward:113 <-
+                                    RTDetrResNetBackbone.forward:40; ACTIVATION; 2% of setup's peak
+    other sites   247.8 MiB         27% of setup's peak
   GPU peak baseline
                   built             built at step 2: 6,502 entries in 3 sequences (matched by order); step 1 -> 2 match
                                     confidence 90.3%; step 2 -> 3 match confidence 100.0%; validated at step 3 (match
                                     confidence 100%)
 
 EVIDENCE  observed
-  allocation site transformers-bug/transformers/modeling_utils.py:3679 to
+  allocation site bug/transformers/modeling_utils.py:3679 to
                   163.5 MiB/step    770 blocks
   2 more recorded entries with --verbose; only the top recorded sites are kept
 
@@ -183,9 +218,10 @@ Key lines:
 
 - `CUDA allocated bytes grew 165.7 MiB per step over steps 3-7` (`R² 1.00`), `773 blocks allocated in
   step 9, not freed by step 10`: about one model's worth of tensors survives each step.
-- `allocation site transformers-bug/transformers/modeling_utils.py:3679 to`, `163.5 MiB/step`, `770
-  blocks`: the surviving bytes are the weights moved to the GPU.
-- `call site 1,956.1 MiB PreTrainedModel.to:3679 <- <module>:72`, `PARAMETER; 71% of the peak`:
+- `allocation site bug/transformers/modeling_utils.py:3679 to`, `163.5 MiB/step`, `770 blocks`: the
+  surviving bytes are the weights moved to the GPU.
+- `call site 2,282.1 MiB PreTrainedModel.to:3679 <- <module>:72 <- <module>:23`, `PARAMETER; 74% of
+  the peak`:
   parameters of deleted models make up most of the peak.
 
 ### memsage preflight report

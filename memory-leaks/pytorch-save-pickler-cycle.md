@@ -71,83 +71,101 @@ Without MemSage (2026-10-20), 3 runs per variant, identical:
 **Reported.** `memsage preflight` reported a `POTENTIAL LEAK` at the line that allocates the saved
 tensors, 1,856.0 MiB held only through reference cycles, and showed the path from the cycle of
 `_save.<locals>.PyTorchPickler` to that memory. `memsage run` reported `POTENTIAL MEMORY LEAK DETECTED`
-with one suspect, the growing site at the same line.
+with one suspect, the growing site at the same line, and named that line as the stack holding
+1,920.0 MiB in big blocks at the end.
 
 ### How it was run
 
-One run of the bug per mode, plain (host-memory) modes.
+One run of the bug per mode, plain (host-memory) modes: `run` on 2026-11-30, `preflight` on
+2026-11-27.
 
 | | `run --no-live` | `preflight` |
 |---|---|---|
-| MemSage build | 2026-11-26 | captured 2026-11-27; the report was rendered with a development build of the same day that adds the cycle path |
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | captured 2026-11-27; the report was rendered with a development build of the same day that adds the cycle path |
 | Python | CPython 3.14.4 | CPython 3.14.4 |
 | PyTorch | 2.9.1+cpu | 2.9.1+cpu |
 | Hardware | CPU only | CPU only |
 
 ### memsage run report
 
-`memsage run --no-live`, 2026-11-26, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`. The program
+exited with status 0.
 
 ```text
-memsage · run · overhead not measured   collector 19.6 ms CPU/s, peak RSS 46.8 MiB
+memsage · run · overhead not measured   collector 12.2 ms CPU/s, peak RSS 37.2 MiB
 ────────────────────────────────────────────────────────────────────────────
-NO VERDICT  host-only run
-Host memory and processes were recorded; torch was found, but this build has no embedded Torch runtime, so CUDA was not
-recorded
 
 CPU MEMORY
-  host peak       2,137.2 MiB       highest sampled cgroup usage across the run (every process in it); latest cgroup
+  host peak       2,228.2 MiB       highest sampled cgroup usage across the run (every process in it); latest cgroup
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-r634521bac842467e88e27dd84d7db154.scope, now 63.6 MiB; least headroom 40,896.4
+                                    run-ra6d7f6ebef7541c98f145a01e5c43fbf.scope, now 157.0 MiB; least headroom 40,803.0
                                     MiB at
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-r634521bac842467e88e27dd84d7db154.scope
-  host forecast   85.5 MiB/s        cgroup
+                                    run-ra6d7f6ebef7541c98f145a01e5c43fbf.scope
+  host forecast   99.0 MiB/s        cgroup
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-r634521bac842467e88e27dd84d7db154.scope rising toward its 40,960.0 MiB limit;
-                                    about 474 s left when warned; a forecast, not an OOM
+                                    run-ra6d7f6ebef7541c98f145a01e5c43fbf.scope rising toward its 40,960.0 MiB limit;
+                                    about 408 s left when warned; a forecast, not an OOM
+  process peak    2,142.4 MiB       the root process's own highest resident memory (the kernel's high-water mark, VmHWM)
+  peak sampled    2,133.4 MiB       highest RSS sampled at an allocation or a big block's free, 9.0 MiB below the
+                                    high-water mark; running then: _encoded_chunks (_bootstrap/_memsage_engine.py:428) ←
+                                    …
+  big at peak     1,920.0 MiB       blocks of 16.0 MiB or more live at the sampled peak: 1,920.0 MiB at main
+                                    (pytorch-save-pickler-cycle/workload.py:57) ← …
+  big allocations 1,920.0 MiB       30 blocks of 16.0 MiB or more, by Python stack: 1,920.0 MiB in 30 at main
+                                    (pytorch-save-pickler-cycle/workload.py:57) ← …
+
+EVIDENCE  observed
+  peak site       main (pytorch-save-pickler-cycle/workload.py:57) ← …
+                  192.0 MiB         the root process's sampled peak, 2,133.4 MiB, held 3 blocks of about 64.0 MiB
+                                    together, 3 of them from here; this stack held 1,920.0 MiB in big blocks at the end
+                                    blocks of about the same size were live together, possibly the same data held more
+                                    than once (a read, a decode and a parse can each keep a copy); review
 
 WINDOWS
-  windows         6 opened          none deferred
+  windows         7 opened          none deferred
   results         7 retained        0 evicted
   window 1        host_high_water   sites ok
   window 2        host_high_water   sites ok
   window 3        host_high_water   sites ok
   window 4        host_high_water   sites ok
   window 5        host_high_water   sites ok
-  window 6        host_growth       interrupted: exit; holders ok, sites ok
-  window 6 site 1 832.0 MiB         main (workload.py:57) <-
-                                    <module>
-                                    (workload.py:114); native:
-                                    c10::alloc_cpum in libc10.so <- c10::DefaultCPUAllocator::allocatem in libc10.so <-
+  window 6        host_high_water   sites ok
+  window 7        host_growth       interrupted: exit; sites ok
+  window 7 site 1 832.0 MiB         main
+                                    (workload.py:57)
+                                    <- <module>
+                                    (
+                                    workload.py:114); native: c10::alloc_cpum in libc10.so <-
+                                    c10::DefaultCPUAllocator::allocatem in libc10.so <-
                                     c10::StorageImpl::StorageImpl(c10::StorageImpl::use_byte_size_t, c10::SymInt const&,
                                     c10::Allocator*, bool) in libtorch_cpu.so <- at::TensorBase
                                     at::detail::_empty_generic<long>(c10::ArrayRef<long>, c10::Allocator*,
                                     c10::DispatchKeySet, c10::ScalarType, std::optional<c10::MemoryFormat>) in
                                     libtorch_cpu.so
-  window 6 site 2 0.017 MiB         _save
-                                    (torch/
-                                    serialization.py:1208) <- save
-                                    (torch/
-                                    serialization.py:967)
-  window 6 site 3 0.013 MiB         _save
-                                    (torch/
-                                    serialization.py:1208) <- save
-                                    (torch/
-                                    serialization.py:967)
-  window 6 site 4 0.0044 MiB        finalize._select_for_exit
+  window 7 site 2 0.017 MiB         _save
+                                    (
+                                    torch/serialization.py:1208) <- save
+                                    (
+                                    torch/serialization.py:967)
+  window 7 site 3 0.013 MiB         _save
+                                    (
+                                    torch/serialization.py:1208) <- save
+                                    (
+                                    torch/serialization.py:967)
+  window 7 site 4 0.0044 MiB        finalize._select_for_exit
                                     (runtime/
                                     cpython-3.14.4/lib/python3.14/weakref.py:537) <- finalize._exitfunc
                                     (runtime/
                                     cpython-3.14.4/lib/python3.14/weakref.py:556)
-  window 6 site 5 0.0021 MiB        _save
-                                    (torch/
-                                    serialization.py:1159) <- save
-                                    (torch/
-                                    serialization.py:967)
+  window 7 site 5 0.0021 MiB        _save.<locals>.PyTorchPickler
+                                    (
+                                    torch/serialization.py:1209) <- _save
+                                    (
+                                    torch/serialization.py:1208)
 
 PROCESSES
-  root            pid 1916893       ended, exit 0
+  root            pid 25410         ended, exit 0
   joined          0 processes       no other Python process joined
 
 NEXT
@@ -161,16 +179,20 @@ NEXT
 ║     Evidence: potential leak at main (workload.py:57)              ║
 ╚════════════════════════════════════════════════════════════════════╝
 Suspect #1  [GROWING SITE]  main (workload.py:57)
-  Evidence      : potential leak at main (workload.py:57); in 5 growth windows
+  Evidence      : potential leak at main (workload.py:57); in 7 growth windows
   Window 1      : 64.0 MiB not freed of 64.0 MiB allocated; retention not
                   measured (cut: deadline)
   Window 2      : 64.0 MiB not freed of 64.0 MiB allocated; retention not
                   measured (cut: deadline)
+  Window 3      : 64.0 MiB not freed of 64.0 MiB allocated; 100% of its
+                  first-half bytes kept (cut: deadline)
   Window 4      : 64.0 MiB not freed of 64.0 MiB allocated; 100% of its
                   first-half bytes kept (cut: deadline)
   Window 5      : 64.0 MiB not freed of 64.0 MiB allocated; 100% of its
                   first-half bytes kept (cut: deadline)
-  Window 6      : 832.0 MiB not freed of 832.0 MiB allocated; 100% of its
+  Window 6      : 64.0 MiB not freed of 64.0 MiB allocated; retention not
+                  measured (cut: deadline)
+  Window 7      : 832.0 MiB not freed of 832.0 MiB allocated; 100% of its
                   first-half bytes kept
   Native stack  : c10::alloc_cpum in libc10.so <-
                   c10::DefaultCPUAllocator::allocatem in libc10.so <- c10::Stora
@@ -186,11 +208,16 @@ Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
 
 Key lines:
 
-- `Suspect #1 [GROWING SITE] main (workload.py:57)`, in 5 growth windows: the `torch.randn` that
+- `Suspect #1 [GROWING SITE] main (workload.py:57)`, `in 7 growth windows`: the `torch.randn` that
   creates each saved tensor.
-- `Window 6 : 832.0 MiB not freed of 832.0 MiB allocated`: none of the saved tensors' memory is
+- `Window 7 : 832.0 MiB not freed of 832.0 MiB allocated`: none of the saved tensors' memory is
   freed during the window.
-- `window 6 site 2 ... _save (torch/serialization.py:1208) <- save`: small allocations in
+- `big allocations 1,920.0 MiB 30 blocks of 16.0 MiB or more, by Python stack: 1,920.0 MiB in 30 at
+  main (pytorch-save-pickler-cycle/workload.py:57)` and `peak site ... this stack held 1,920.0 MiB in
+  big blocks at the end`: all 30 saved 64 MiB tensors were still alive when the program ended. The
+  peak site's remark that same-size blocks may be the same data held more than once does not apply
+  here: each block is a different tensor.
+- `window 7 site 2 0.017 MiB _save ... torch/serialization.py:1208) <- save`: small allocations in
   `torch.save` itself survive too.
 
 ### memsage preflight report

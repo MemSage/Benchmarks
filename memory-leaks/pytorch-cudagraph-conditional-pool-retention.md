@@ -89,22 +89,21 @@ Both modes on the paced bug workload (arm A1, 20 cycles), one run per mode.
 
 | | `run --torch --no-live` | `preflight --torch` |
 |---|---|---|
-| MemSage build | 2026-11-26 | captured 2026-11-27; the report was rendered with a development build of the same day that words the reserved-pool finding |
+| MemSage build | captured 2026-11-26; the report was rendered on 2026-12-04 with a development build of that day | captured 2026-11-27; the report was rendered with a development build of the same day that words the reserved-pool finding |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.14.1+cu130 | 2.14.1+cu130 |
 | GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.99.02 | same |
 
 ### memsage run report
 
-`memsage run --torch --no-live`, 2026-11-26, rendered afterwards with `memsage
-report`.
+`memsage run --torch --no-live`, 2026-11-26, rendered again on 2026-12-04 with `memsage report`.
 
 ```text
 memsage · torch · overhead not measured   collector 21.1 ms CPU/s, peak RSS 83.4 MiB
 ────────────────────────────────────────────────────────────────────────────
 PERSISTENT GROWTH  outside-allocator memory not judged (too few points)
-Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 102 s; CUDA memory after each
-garbage collection grew; latest recorded rate 4.4 MiB/s
+Unused GPU memory the allocator keeps reserved on cuda:0 grew 9,316.0 MiB in 17 rises over 102 s. Separately, CUDA
+memory after each garbage collection grew; latest recorded rate 4.4 MiB/s
 
 IMPACT
   growth          4.4 MiB/s         CUDA memory after each garbage collection, 10 s windows 12-12, R² 1.00; latest
