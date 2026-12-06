@@ -40,8 +40,9 @@ MemSage is used in three ways:
   also judges whether host, GPU or native memory keeps growing.
 - **`memsage preflight`** runs a few steps of a program and checks it. It flags leaks and names the
   object holding the memory. It also flags tensors kept alive by variables the code never reads
-  again, memory owned by NCCL or CUDA graphs, settings that were requested but not applied, and
-  RL engines that do not release GPU memory when they should.
+  again, memory owned by NCCL or CUDA graphs, FSDP2 parameters copied at unshard when the shard is
+  already the whole parameter, settings that were requested but not applied, and RL engines that
+  do not release GPU memory when they should.
 - **`memsage perf`** explains why a training step is slower than it should be.
 
 Some examples of what users see:
