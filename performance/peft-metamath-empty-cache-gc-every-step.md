@@ -140,6 +140,22 @@ Key lines:
   operators 7%, elsewhere 84%": the larger cost, `gc.collect()` on the next line (`run.py:303`), is in
   "elsewhere" and in the 90% "other", and is not named.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight --torch --seconds 600` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06; 130 of 250 steps ran within the limit. This is not the mode for the step-time bug, which it does not name. It found a different problem: a delayed free in `run.py`. `outputs = model(...)` keeps the bf16 logits referenced through `backward()`, the step's peak (MemSage names `outputs['logits']` as the holder; 527.4 MiB at most), although the loss has already saved its own fp32 copy. Without MemSage (40 steps), `del outputs` right after `loss = outputs.loss` lowers peak allocated from 6,881.1 to 6,331.8 MiB (−8%), with the same loss. PEFT's main branch still has this code. Key lines:
+
+```text
+preflight: WARN
+  Model bound automatically: PeftModelForCausalLM and AdamW (custom loop).
+  [warn] GPU memory held across a peak after its last use
+      527.4 MiB of GPU memory stayed allocated across the peak of step 21 (6,863.2 MiB) after its last observed use:
+  527.4 MiB, last used by aten::to in the forward of step 21; its release was requested outside forward, backward and the optimizer step of step 22; holder unknown (not searched for after its last use); allocated at modeling_qwen2.py:463 in forward (aten::mm)
+  423.1 MiB, last used by aten::to in the forward of step 2; its release was requested outside forward, backward and the optimizer step of step 3; held by outputs['logits'] (run.py, in train); allocated at modeling_qwen2.py:463 in forward (aten::mm)
+  418.5 MiB, last used by aten::to in the forward of step 22; its release was requested outside forward, backward and the optimizer step of step 23; holder unknown (not searched for after its last use); allocated at modeling_qwen2.py:463 in forward (aten::mm)
+  and 13 more
+      Checked over 130 steps (8 min 57 s).
+```
+
 ### How MemSage points to the problem
 
 The verdict sends the user to the line, `run.py:302`, that empties the CUDA cache every step, and the

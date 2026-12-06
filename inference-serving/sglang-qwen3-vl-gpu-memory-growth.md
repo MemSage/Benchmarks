@@ -328,6 +328,25 @@ Key lines:
 - `No GPU training capture (capture_not_finalized)`: the capture ended with the OOM and the limit, so no holder pass ran.
 - The xgrammar and cuDNN host lines (a few MiB each) are not this bug.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. **This run did not report the bug.** The CUDA OOM came at wave 10, while the scheduler's GPU growth (45.1 MiB/s) was still an unconfirmed candidate, so no finding was made. The run above confirmed it before its OOM. The headline lists native growth in xgrammar, likely the grammar matchers of the requests the bug keeps alive (not confirmed). The scheduler's summary:
+
+```text
+POTENTIAL LEAK
+  Potential leak at cpp/support/compact_2d_array.h:218
+  (xgrammar::Compact2DArray<xgrammar::ParserState>::PushBack(std::vector<xgrammar::ParserState,
+  std::allocator<xgrammar::ParserState> > const&)): grew 4.0 MiB over 214.37 s (pid 1423063)
+  [...]
+UNAVAILABLE  capture unavailable
+No GPU training capture (training_capture_manifest_missing)
+
+IMPACT
+  freed by a gc   1,574.9 MiB       GPU memory one garbage collection freed; allocated memory 24,831.2 MiB -> 23,256.3
+                                    MiB, at compiler.py:81 get_arg_specialization
+  GPU growth      not judged        21 time windows watched (840 s) (candidate unconfirmed)
+```
+
 ### How MemSage points to the problem
 
 A user sees a `POTENTIAL LEAK` with `PERSISTENT GROWTH` of the scheduler's CUDA memory and one dominant site, `schedule_batch.py:1413 ScheduleBatch.prepare_for_extend`, with several GiB not freed and far ahead of any other site. That line is `mm_item.feature = pixel_values.to(self.device, non_blocking=True)`, so the report says directly that per-request image tensors copied to the GPU are never released; preflight adds that a garbage collection released some of them, which points at a reference cycle. From there the fix is to drop `mm_item.feature` when the request finishes, which is what PR #17324 does. `run` adds that the run ended in a CUDA OOM, linking the growth to the crash the user saw.

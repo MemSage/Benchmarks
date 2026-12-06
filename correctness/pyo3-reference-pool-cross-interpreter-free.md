@@ -107,6 +107,16 @@ Key lines:
 
 Not run for this case.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06, on CPython 3.14.10. **This run did not report the bug.** The bug reproduced (the case's oracle saw a cross-interpreter dealloc), and the target died with SIGSEGV before MemSage's report was closed. The capture has no finding. This check depends on timing.
+
+```text
+captured processes: incomplete
+       pid     ppid kind         peak    at exit  state  command
+   1267420  1267396 root     17.8 MiB   17.7 MiB  exited_without_close  <path>
+```
+
 ### How MemSage points to the problem
 
 The finding names both sides of the free: the interpreter that owns the arena, where the memory came

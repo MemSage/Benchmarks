@@ -111,6 +111,10 @@ Key lines (from the recorded result):
 - The 28 parameters it names are exactly the vision-tower LoRA parameters; none of the 28 language
   LoRA parameters is named.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06, with MemSage's GPU analysis built in. **No result:** the run reached no training step before preflight's 600 s no-step guard, and printed no error. It stopped after `torch.compile` had started its 24-process worker pool. So E9 did not run, and this run says nothing about the case.
+
 ### How MemSage points to the problem
 
 The user sees that exactly the vision-tower LoRA parameters, and none of the language LoRA, never
