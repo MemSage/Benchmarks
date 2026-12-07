@@ -161,8 +161,8 @@ Key lines:
 built from memsage-core `main` at `205f66e37`, after
 [memsage-core#1356](https://github.com/teyon-ai/memsage-core/pull/1356) added the check of float32
 tensors made under autocast. It ran in a shared environment (CPython 3.12.8, PyTorch 2.14.1+cu130,
-Triton 3.8.0, an NVIDIA RTX PRO 4500 Blackwell), not the case's own runtime. The control was not run, so false alarms on
-it were not checked.
+Triton 3.8.0, an NVIDIA RTX PRO 4500 Blackwell), not the case's own runtime. The control was not
+run, so false alarms on it were not checked.
 
 ```text
 preflight: WARN
@@ -201,12 +201,14 @@ Key lines:
   whose frame the check reads, not the norm's line (39).
 - The remedy names autocast's float32 policy for `rms_norm` and the issue's workaround,
   `torch.autocast(enabled=False)` around the operator.
-- `out (512.0 MiB) scenario.py:51 in run, deleted at line 54`: a separate finding, the case's own loop
-  keeping the model output through backward.
+- `out (512.0 MiB) scenario.py:51 in run, deleted at line 54`: the case's own loop keeps the model
+  output through backward. The model ends with the norm, so `out` is the norm's float32 output
+  (8 × 4096 × 4096 × 4 B = 512 MiB), most likely the same buffer as the autocast finding above: the
+  two warnings name one 512 MiB tensor from two sides, and their savings do not add up.
 
 Under `preflight`, the workload's own "same memory after every step" check fails by 512 B (step 1
-against the later steps), a mismatch separate from the 512.0 MiB finding. Earlier runs traced this difference to MemSage's own device buffers;
-that cause was not rechecked for this launch.
+against the later steps), a mismatch separate from the 512.0 MiB finding. Earlier runs traced this
+difference to MemSage's own device buffers; that cause was not rechecked for this launch.
 
 ### How MemSage points to the problem
 
