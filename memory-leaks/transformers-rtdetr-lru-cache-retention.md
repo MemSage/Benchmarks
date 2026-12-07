@@ -315,6 +315,55 @@ Key lines:
 - `not freed 169.0 MiB 777 blocks allocated in step 8, not freed by step 9`: one model's parameters
   and buffers per step.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.8, PyTorch 2.11.0+cu130, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`).
+
+```text
+[...]
+────────────────────────────────────────────────────────────────────────────
+PERSISTENT GROWTH
+CUDA allocated bytes grew 172.0 MiB per step over steps 3-7
+
+IMPACT
+  growth          172.0 MiB/step    rise in allocated bytes per step, at the optimizer post-hook, steps 3-7, R² 1.00
+  not freed       169.0 MiB         777 blocks allocated in step 8, not freed by step 9
+  growth share    99%               of the 171.4 MiB growth in step 8 (not freed ÷ growth)
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      2,796.5 MiB       tracked peak 924.8 MiB at step 1 in backward; peak categories unavailable (no
+                                    recorded peak of step 1); the peak is the highest bytes at an analysed point on this
+                                    device; devices are never summed
+  cuda:0 outside the step
+                  929.2 MiB         tracked requested bytes, not in the step peaks; setup 929.2 MiB (until the first
+                                    training signal; includes step 1's forward)
+  optimizer       AdamW path unknown
+                                    configuration, not what executed
+
+POTENTIAL LEAK
+  Potential leak of GPU memory at bug/transformers/modeling_utils.py:3679 to: CUDA allocated bytes grew 172.0 MiB per
+  step over steps 3-7 (pid 972249)
+
+EVIDENCE  observed
+  allocation site step 1 · transformers-rtdetr-lru-cache-retention/workloads/w0_rtdetr.py:89 in <module>, allocated by
+                  aten::zeros_like
+                  324.5 MiB (partial: partial from arming)
+                                    810 blocks, most often 1 KiB (368 of them); allocated since the recording started
+                                    before the first optimizer step, still live at the step-1 optimizer post-hook,
+                                    process-wide; partial from arming
+  6 more recorded entries with --verbose; only the top recorded sites are kept
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch leak/torchmetrics-autograd-graph-retention/paced.py <same arguments>
+GPU training evidence and analysis: <capture>/training
+```
+
 ### How MemSage points to the problem
 
 The reports show that, step after step, an amount equal to a whole model's weights survives, and that

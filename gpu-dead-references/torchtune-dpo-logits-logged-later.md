@@ -360,6 +360,51 @@ Key lines:
 - ``-> Delete the name after its last use (`del name`)``: the fix (upstream's #1243 reads the metrics
   early and deletes the names).
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.15, PyTorch 2.14.1+cu130, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`). New since the run above: the warning "GPU memory held across a peak after its last use", which points at the same tensor as the dead-reference warning.
+
+```text
+[...]
+preflight: WARN
+  Model bound automatically: LogitsModel and AdamW (custom loop).
+  [warn] GPU memory held only by dead Python references
+      1,000.0 MiB is held only by locals the code does not read again, held through the forward call of step 3 (this call's peak 2,092.4 MiB):
+  policy_chosen_logits (500.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 236
+    last read or written by mean outside forward, backward and the optimizer step of step 3
+  _ (500.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 245
+    last read or written by log_softmax outside forward, backward and the optimizer step of step 2
+  reward_accuracies (0.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 257
+    last read or written by mean outside forward, backward and the optimizer step of step 3
+  policy_chosen_log_probs (0.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 234
+    last read or written by mean outside forward, backward and the optimizer step of step 3
+  chosen_rewards (0.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 250
+    last read or written by sub outside forward, backward and the optimizer step of step 3
+  rejected_rewards (0.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 250
+    last read or written by sub outside forward, backward and the optimizer step of step 3
+  loss (0.0 MiB)  scenario.py:238 in build.<locals>.ParentRecipe.train, reassigned at line 250
+    last read or written by isfinite in backward of step 2
+      Checked over 5 steps (11.6 s).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [warn] GPU memory held across a peak after its last use
+      1,000.0 MiB of GPU memory stayed allocated across the peak of step 3 (3,575.1 MiB) after its last observed use:
+  500.0 MiB, last used by aten::log_softmax outside forward, backward and the optimizer step of step 2; its release was requested outside forward, backward and the optimizer step of step 3; held only by _, scenario.py:261 in build.<locals>.ParentRecipe.train (dead references, B14); not saved for backward; allocated at modeling_llama.py:468 in forward (aten::mm) (4 times)
+      Checked over 5 steps (11.7 s).
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+  [pass] GPU memory outside the PyTorch allocator
+      No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 5.
+      Outside the allocator at step 5, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.13 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 5 steps (11.7 s).
+      note: IPC imports were not judged: no IPC call was observed in a process with a step window (workers that never bind, such as torch.multiprocessing children, are not observed).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (11.7 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.69 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+```
+
 ### How MemSage points to the problem
 
 The `preflight` warning names `policy_chosen_logits` (500.0 MiB) as held, unread, through the next

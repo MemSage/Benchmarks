@@ -292,6 +292,74 @@ Key lines:
 - `(at the program's exit its blocks had been freed)`: the memory is owned, not lost; it lives as
   long as the session.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --seconds 150` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.13.18, CPU workload. The capture rendered afterwards with `memsage report`. This run made 30,000 opens, half the 60,000 of the runs above.
+
+```text
+POTENTIAL LEAK
+  Potential leak at src/object_store/storage_options.rs:359 (with_static_options): grew 91.1 MiB over 2.563 s (pid
+  937101)
+  Potential leak at conversions/std/string.rs:155 (extract): grew 86.0 MiB over 2.563 s (pid 937101)
+  Potential leak at src/dataset.rs:948 (__pymethod___new____): grew 4.4 MiB over 2.563 s (pid 937101)
+  Potential leak at src/object_store/providers.rs:236 ({async_fn#0}): grew 3.7 MiB over 2.563 s (pid 937101)
+  Potential leak at src/object_store/storage_options.rs:361 (with_static_options): grew 2.7 MiB over 2.563 s (pid
+  937101)
+  (4 more growing location(s) not shown (pid 937101))
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    937101   937100 root    275.4 MiB  257.6 KiB  complete  leak/lance...
+
+analyses of pid 937101 (root):
+=== MemSage holders ===
+Coverage: complete
+code  (2 of 2 proven, allocated at ?:?)
+  Holder        : function -> module __main__.main
+                : function -> module __main__.rss_mib
+Random  (1 of 1 proven, allocated at lib/python3.13/tempfile.py:148 in rng)
+  Holder        : _RandomNameSequence -> module tempfile._name_sequence
+str  (1 of 1 proven, allocated at ?:?)
+  Root          : __main__.__doc__
+                : via dict.__doc__ -> str
+                : 1 of 1 climbed
+  Holder        : dict.__doc__ -> module.__dict__
+re.Pattern  (1 of 1 proven, allocated at lib/python3.13/re/_compiler.py:764 in compile)
+  Holder        : dict[key] -> module re._cache
+                : dict[key] -> module re._cache2
+host-memory analyses of pid 937101 not shown (no finding, not judged, or information only): delayed frees, peak contributors, metadata tax, retention; memsage report --verbose
+
+=== MemSage native memory growth (pid 937101) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at src/object_store/storage_options.rs:359 (with_static_options)
+  grew 91.1 MiB over 2.563 s; 124.6 MiB live in 150,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new)
+  held by: not searched (run again with --native-holders to search for what holds it)
+Potential leak at conversions/std/string.rs:155 (extract)
+  grew 86.0 MiB over 2.563 s; 117.7 MiB live in 60,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/dataset.rs:948 (__pymethod___new____)
+  called from: src/dataset.rs:942 (__pymethod___new____)
+  held by: not searched (run again with --native-holders to search for what holds it)
+Potential leak at src/dataset.rs:948 (__pymethod___new____)
+  grew 4.4 MiB over 2.563 s; 6.1 MiB live in 30,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  held by: not searched (run again with --native-holders to search for what holds it)
+Potential leak at src/object_store/providers.rs:236 ({async_fn#0})
+  grew 3.7 MiB over 2.563 s; 5.0 MiB live in 30,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/object_store/providers.rs:328 ({async_fn#0}) < lance-io/src/object_store.rs:713 ({async_fn#0})
+  held by: not searched (run again with --native-holders to search for what holds it)
+Potential leak at src/object_store/storage_options.rs:361 (with_static_options)
+  grew 2.7 MiB over 2.563 s; 3.7 MiB live in 30,000 allocations at its highest point
+  Python caller: bug/lance/dataset.py:908 (__init__)
+  called from: src/dataset/builder.rs:337 (with_storage_options) < src/dataset.rs:1040 (new)
+  held by: not searched (run again with --native-holders to search for what holds it)
+(4 more growing location(s) not shown)
+```
+
 ### How MemSage points to the problem
 
 The reports show memory growing with every dataset open and attribute it to Lance's Rust code that

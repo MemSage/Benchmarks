@@ -286,6 +286,76 @@ Key lines:
 - `Potential leak at .build/lib/leak7.so (pyo3::err::PyErr::new_type): grew 1.1 MiB`: the
   extension's exception types, also per interpreter.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.14.10, CPU workload. The capture rendered afterwards with `memsage report`.
+
+```text
+POTENTIAL LEAK
+  Potential leak at .build/lib/leak7.so (pyo3::pyclass::create_type_object::create_type_object::inner): grew 13.9 MiB
+  over 28.201 s (pid 937375)
+  Potential leak at .build/lib/leak7.so (pyo3::err::PyErr::new_type): grew 1.1 MiB over 28.201 s (pid 937375)
+
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+    937375   937374 root     27.3 MiB   24.3 MiB  complete  leak/pyo3-...
+
+analyses of pid 937375 (root):
+=== MemSage holders ===
+Coverage: partial
+list  (263 of 263 proven, allocated at lib/python3.14/concurrent/interpreters/__init__.py:221 in exec)
+  No root       : nothing the walk can read holds it; highest: tuple[*] -> list
+  Holder        : tuple[*]
+Interpreter  (1 of 1 proven, allocated at lib/python3.14/concurrent/interpreters/__init__.py:135 in __new__)
+  Root          : __main__.it
+                : via dict.it -> Interpreter
+                : 1 of 1 climbed
+  Holder        : dict.it -> module.__dict__
+KeyedRef  (1 of 1 proven, allocated at lib/python3.14/weakref.py:290 in __new__)
+  Root          : concurrent.interpreters._known
+                : via dict._known -> WeakValueDictionary -> dict[key] ->
+                  KeyedRef
+                : 1 of 1 climbed
+  Holder        : dict[key] -> WeakValueDictionary
+
+=== MemSage holders ===
+Coverage: partial
+When: mid-run, at 10.0 s, over the completed growth window's survivors
+list  (400 of 400 proven, allocated at lib/python3.14/concurrent/interpreters/__init__.py:221 in exec)
+  No root       : nothing the walk can read holds it; highest: tuple[*] -> list
+  Holder        : tuple[*]
+                : frame
+                : dict[key] -> frame.stacks
+                : and 3 more holder chains (see holders.json)
+int  (22 of 22 proven, allocated at ?:?)
+  No root       : nothing the walk can read holds it; highest: dict -> int
+  Holder        : dict
+                : tuple[*] -> list[*]
+                : tuple[*]
+code  (1 of 1 proven, allocated at ?:?)
+  No root       : nothing the walk can read holds it; highest: function -> code
+  Holder        : function
+  Unexplained   : 1 of 1 sampled object(s) with 2 reference(s) no holder
+                  explains
+host-memory analyses of pid 937375 not shown (no finding, not judged, or information only): delayed frees, allocator regions, peak contributors, metadata tax, retention; memsage report --verbose
+
+=== MemSage native memory growth (pid 937375) ===
+(code locations whose live bytes rose steadily from one third of the
+ capture to their highest point; the memory may still be in use)
+Potential leak at .build/lib/leak7.so (pyo3::pyclass::create_type_object::create_type_object::inner)
+  grew 13.9 MiB over 28.201 s; 21.4 MiB live in 140,000 allocations at its highest point
+  Python caller: <frozen importlib._bootstrap>:491 (_call_with_frames_removed)
+  called from: .build/lib/leak7.so (pyo3::pyclass::create_type_object::create_type_object) < .build/lib/leak7.so (pyo3::sync::per_interpreter::PerInterpreterCell<T>::get_or_try_init)
+  held by: not searched (run again with --native-holders to search for what holds it)
+Potential leak at .build/lib/leak7.so (pyo3::err::PyErr::new_type)
+  grew 1.1 MiB over 28.201 s; 1.6 MiB live in 8,800 allocations at its highest point
+  Python caller: <frozen importlib._bootstrap>:491 (_call_with_frames_removed)
+  called from: .build/lib/leak7.so (pyo3::sync::per_interpreter::PerInterpreterCell<T>::get_or_init) < .build/lib/leak7.so (pyo3::err::PyErr::take)
+  held by: not searched (run again with --native-holders to search for what holds it)
+3.6 MiB more grew in stacks with no code to charge (only the C and C++
+ runtimes, Python, PyTorch, the CUDA driver or unreadable frames): not judged
+```
+
 ### How MemSage points to the problem
 
 The reports show memory that grows with each subinterpreter and is never freed, and both go past the
