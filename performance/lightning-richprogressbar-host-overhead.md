@@ -145,6 +145,9 @@ Step time: 164–197 ms median (p90 197–229 ms) over 309 judged steps, without
 cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 93%, sampled).
 ```
 
+Rerun once more on `main` at `7d1c9638a` (2026-12-06, same setup): the same verdict, 32% (30%–33%) of
+step time in `RichProgressBar.on_train_batch_end`.
+
 ### How MemSage points to the problem
 
 The verdict names the library (`rich`), the Lightning callback and its line

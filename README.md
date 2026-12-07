@@ -16,11 +16,11 @@ from public issue reports; [two](new-bugs/README.md) were new, found by MemSage 
 | [NCCL GPU memory](nccl-gpu-memory/README.md) | 5 |
 | [Inference servers](inference-serving/README.md) | 9 |
 | [RL training and rollout stacks](rl-training/README.md) | 3 |
-| [Configuration: a requested setting silently not applied](configuration/README.md) | 10 |
+| [Configuration: a requested setting silently not applied](configuration/README.md) | 11 |
 | [Performance](performance/README.md) | 6 |
 | [Correctness: wrong results or corrupted state](correctness/README.md) | 2 |
 | [New bugs found by MemSage](new-bugs/README.md) | 2 |
-| **Total** | **80** |
+| **Total** | **81** |
 
 Each category's page lists its applications in a table, with one file per case. Every case file
 has two parts:

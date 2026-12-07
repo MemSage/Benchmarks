@@ -281,12 +281,18 @@ Key lines:
   the pool, at the issue's own line (536,935,268 B charged to NCCL in the JSON: the pool plus 63 KiB).
 - `-> Use an NCCL release with NVIDIA/nccl 75cf8f6f ..., or avoid NCCL for one-rank groups: skip their
   collectives, or create them with backend='gloo'.`
+  No NCCL release has `75cf8f6f` yet (NVIDIA/nccl#2363 is open; checked up to 2.32.7), so the first
+  remedy pointed to a release that does not exist. MemSage now leads with the workaround:
+  `-> Avoid NCCL for one-rank groups: skip their collectives, or create them with backend='gloo'. No
+  NCCL release makes a one-rank communicator cheap yet (NVIDIA/nccl#2363).` The warning itself is
+  unchanged.
 
 ### How MemSage points to the problem
 
 The warning names the owner (NCCL), the cause in plain terms (a communicator with one rank, which has
 no peer), the size (512.1 MiB) and the NCCL function that allocated it, `sharedNetBuffersInit`. Its
-remedy lists the fixes a user can act on: an NCCL with the upstream fix commit, skipping collectives on
-one-rank groups, or creating those groups with `backend='gloo'`. None of this memory is in PyTorch's
+remedy lists the fixes a user can act on: skipping collectives on one-rank groups, or creating those
+groups with `backend='gloo'`. (The report above, from an earlier MemSage, also named the upstream fix
+commit, which no NCCL release contains yet.) None of this memory is in PyTorch's
 allocator, and run mode's outside-allocator signal needs more points than this short job gives, so the
 run report says nothing about it.

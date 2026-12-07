@@ -168,6 +168,26 @@ Step time: 197–229 ms median (p90 262–328 ms) over 213 judged steps, without
 cuda:0: no GPU-queue finding (too_few_steps).
 ```
 
+### memsage perf report: after a MemSage fix, 2026-12-06
+
+One more `memsage perf` run of the bug, with the same workload, command and torch 2.9.1+cu128 as the
+2026-12-06 rerun above, but with MemSage built from memsage-core `main` at `7d1c9638a`
+(CUDA 12.8 toolkit). That build includes a report fix: before it, the "Python outside training"
+table printed only "nothing at 1% of step time or more" when no code reached 1%, and hid the
+unattributed share. It now prints that share, "78% in long native calls, caller unresolved": of what the Python sampler
+recorded outside training, 78% was in native calls whose Python caller it could not resolve. The report still does not name `gc.collect()`, the cost
+measured without MemSage. The `empty_cache()` finding at `run.py:302` matches the rerun above (8% of step time, was 7%); this time the GPU
+queue was judged, so the headline is the pace finding, with the memory calls as "also measured". The
+control was not run on this build. Key lines (paths shortened):
+
+```text
+Bottleneck: the GPU waits for the host; in the pace window this process had no queued GPU work for a median 77% of the step on cuda:0, with the step thread mostly in code outside operators. Also measured: CUDA memory calls, 8% of step time.
+250 steps of the optimizer source, 213 eligible over 37.8 s
+1. Each step spends 8% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 15,535 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+Python outside training (sampled, 1,336 samples in 213 judged steps): no code named at 1% of step time or more.
+  78% in long native calls, caller unresolved
+```
+
 ### How MemSage points to the problem
 
 The verdict sends the user to the line, `run.py:302`, that empties the CUDA cache every step, and the
