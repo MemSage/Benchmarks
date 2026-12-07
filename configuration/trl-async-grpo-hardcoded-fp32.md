@@ -90,8 +90,9 @@ requested dtype, and in a full finetune every weight is trainable.
 `memsage preflight --torch --no-auto-bind --contract intent.json --steps 4 --seconds 480` on the workload, which
 binds the trainer's model and optimizer itself. The contract is the case's E8 intent (training, no
 adapters, base not quantized); it declares no dtype. One launch of the bug, 2026-12-06, through the
-case's own harness; its frozen pass criteria predate this finding's code, so the harness itself still
-scores the launch as not detected.
+case's own harness. Its pass criteria were frozen before this finding's code existed. An amendment,
+written after the launch, adds the code and nothing else; with it, the harness scores the launch's
+recorded output as detected. The launch was not rerun.
 
 | | |
 |---|---|
