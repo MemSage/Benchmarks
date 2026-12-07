@@ -349,7 +349,7 @@ IMPACT
 
 ### memsage preflight report: rerun on main after memsage-core #1305, 2026-12-07
 
-`memsage preflight --torch --seconds 420` on the bug, one run, with MemSage built from memsage-core `main` at `5ea40a81d` and run on 2026-12-07; Python 3.12, PyTorch 2.8.0+cu128, NVIDIA RTX PRO 4500 Blackwell, driver 595.112.07. No control was run. memsage-core #1305 changed `preflight` to report a GPU growth that a CUDA OOM ends before a second window confirms it, as unconfirmed growth; in the same situation the `549bcb17a` run above said "candidate unconfirmed". In this run the CUDA OOM came at wave 9, and the scheduler's growth is reported, not confirmed, at the leaking line. The scheduler's summary:
+`memsage preflight --torch --seconds 420` on the bug, one run, with MemSage built from memsage-core `main` at `5ea40a81d` and run on 2026-12-07; Python 3.12, PyTorch 2.8.0+cu128, NVIDIA RTX PRO 4500 Blackwell, driver 595.112.07. No control was run. memsage-core #1305 changed `preflight` so that GPU growth cut short by a CUDA OOM, before a second window could confirm it, is reported as unconfirmed growth; in the same situation the `549bcb17a` run above made no finding and printed "candidate unconfirmed". In this run the CUDA OOM came at wave 9, and the scheduler's growth is reported, not confirmed, at the leaking line. The scheduler's summary:
 
 ```text
 PERSISTENT GROWTH  not confirmed: the process hit CUDA OOM first
@@ -373,7 +373,7 @@ EVIDENCE  observed
                   4,155.8 MiB       144 blocks
 ```
 
-The headline's other `POTENTIAL LEAK` lines are small native host growths in the scheduler (xgrammar, cuDNN; 3.5 MiB at most), as in the 2026-12-06 run.
+The headline's other `POTENTIAL LEAK` lines are small native host growths in the scheduler (xgrammar, cuDNN; 3.5 MiB at most), like those in the runs above, and not this bug.
 
 ### How MemSage points to the problem
 
