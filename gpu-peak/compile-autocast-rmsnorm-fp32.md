@@ -216,6 +216,6 @@ The report places the peak in backward and shows two 512 MiB sites: the norm's o
 `rms_norm` line and a format copy of its gradient. For a (8, 4096, 4096) activation that is 256 MiB in
 bf16, 512 MiB sites mean the norm runs in fp32, which leads a user to autocast's cast policy for
 `rms_norm`. Disabling autocast around the norm, as the issue suggests, halves those sites and lowers
-the peak by 512 MiB. `memsage preflight --torch` adds what `run` does not say: memory alive at
-the peak is float32 made under bf16 autocast by the compiled region, with that remedy. It does not
-name the operator; the `run` report's site at the norm's line does.
+the peak by 512 MiB. `memsage preflight --torch` adds what `run` does not say: 512.0 MiB alive at
+the peak is float32 that the compiled region made under bf16 autocast, and it gives that remedy. It
+does not name the operator; the `run` report's site at the norm's line does.
