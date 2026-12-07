@@ -89,9 +89,10 @@ which are 4-bit here.
 `memsage preflight --torch --no-auto-bind --contract intent-attention.json --steps 4 --seconds 480`
 on the workload, which binds the model and optimizer itself. The contract is the case's E8 intent
 (adapter `default`, targets `q_proj`, `k_proj`, `v_proj`, `o_proj`); it declares no
-`base_quantization`. One launch of the bug, 2026-12-07, through the case's own harness; its frozen
-pass criteria predate this finding's code, so the harness itself still scores the launch as not
-detected.
+`base_quantization`. One launch of the bug, 2026-12-07, through the case's own harness. Its pass
+criteria were frozen before this finding's code existed. An amendment, written after the launch, adds
+the code and nothing else; with it, the harness scores the launch's recorded output as detected. The
+launch was not rerun.
 
 | | |
 |---|---|
