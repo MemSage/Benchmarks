@@ -8,9 +8,9 @@
 |---|---|
 | Category | Configuration (a requested setting silently not applied) |
 | Application | PyTorch 2.14.1 (cu130), triton 3.8.0 |
-| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; reported by us as [pytorch/pytorch#208385](https://github.com/pytorch/pytorch/issues/208385) (2026-12-06, open), which asks for a warning on the fallback |
+| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; reported by us as [pytorch/pytorch#208385](https://github.com/pytorch/pytorch/issues/208385) (2026-12-06, open), which asks for a warning on the fallback, or for that form to be made traceable or rejected with a clear error |
 | Fix / control | No fix for the reporter's call form. The control is the call form that [pytorch PR #178357](https://github.com/pytorch/pytorch/pull/178357) (`0cd7fb61`, 2026-03-26, in v2.12.0 and v2.13.0) made traceable, on the same torch: a different call, not a fixed PyTorch |
-| MemSage status | Reported (2.14.1: one bug launch, control not run on that build; nightly 2.17.0.dev20261204: bug and control) |
+| MemSage status | Detected on the nightly 2.17.0.dev20261204 (bug and control on one build); on 2.14.1, Reported (one bug launch, control not run on that build) |
 
 ### Summary
 
@@ -90,15 +90,18 @@ the dense fallback remain.
 
 ### Verdict
 
-**Reported.** With MemSage built from main on 2026-12-06, the optimization-path check (B13) of
+**Detected on the PyTorch nightly; Reported on 2.14.1.** With MemSage built from main on 2026-12-06, on torch 2.14.1, the optimization-path check (B13) of
 `memsage preflight --torch` warns on the bug: "flex_attention ran its unfused implementation, which
 materializes the full score matrix; its unfused backward ran in 10 calls", with measured coverage.
 The control was not run on that build. On an earlier build (2026-11-13) B13 passed the bug with
 measured coverage, a false pass; that was fixed before this run.
 
-On the newest PyTorch, nightly 2.17.0.dev20261204+cu132, with the same MemSage commit built against
-it, B13 warns on the bug in the same words (10 unfused backward calls, 5 steps, measured) and passes
-on the control ("No flex_attention call ran the unfused implementation.", 5 steps, measured). See
+On the PyTorch nightly 2.17.0.dev20261204+cu132, with the same MemSage commit built against
+it (with a one-line build change, below), B13 warns on the bug that the unfused implementation ran (10 unfused backward calls, 5 steps,
+measured; on the nightly it counts 7 graph breaks, against 8 on 2.14.1, and again does not tie them to the fallback) and passes on the control ("No flex_attention call ran the unfused
+implementation.", 5 steps, measured), so on the nightly both arms meet the bar for Detected, on the bug's warning and the control's measured B13 pass: no
+finding about the bug on the control. The control's report as a whole is INCONCLUSIVE only because
+the GPU allocation trace was off for this unvalidated torch, which B13 does not use. See
 "Both arms on the nightly" below.
 
 ### How it was run
@@ -137,15 +140,23 @@ No other check warned.
 
 `memsage preflight --torch --steps 5`, one launch per arm, the same workload and command on torch
 2.17.0.dev20261204+cu132 (triton 3.9.0, CPython 3.14.10), MemSage built from memsage-core `main` at
-`7d1c9638a` against that torch. torch 2.15 and later declare C++20 in a way that build did not read;
-the build used the fix of [memsage-core#1349](https://github.com/teyon-ai/memsage-core/pull/1349).
+`7d1c9638a` against that torch. torch 2.15 and later declare C++20 in a way that commit did not read,
+so the build raised MemSage's Torch C++ standard to C++20 with a local one-line CMake change; the fix
+in MemSage itself is memsage-core#1349, merged on 2026-12-07 after these runs.
 MemSage treats this torch as unvalidated, so its GPU allocation trace was off ("capture
 unavailable"); B13 does not use it, and notes that it was tested with torch 2.14.
 
-- Bug: the first launch reached no optimizer step within preflight's 600 s limit (the first compile),
-  so B13 judged 0 steps; it was rerun with `--seconds 1800`.
-- Control: the first launch ended with a segmentation fault after 10 s, before any step; the rerun
-  completed. The crash did not recur, and its cause is not known.
+- Bug: the first launch reached no optimizer step within preflight's 600 s limit (the first compile).
+  Its report was INCONCLUSIVE, and B13 printed a pass over 0 steps, which judges nothing. It was rerun
+  with `--seconds 1800`, which only raises that limit; the control, which reached its 5 steps in about
+  2 min, ran with the default limit. The bug's rerun and the control are both `preflight --torch` over the same 5 steps.
+- Control: the first launch ended with a segmentation fault (exit 139) after 10 s, before any step;
+  the rerun completed. The crash did not recur, and its cause is not known. Both reported launches
+  (the bug's rerun and the control's rerun) ran with Python's fault handler on
+  (`PYTHONFAULTHANDLER=1`).
+- Headlines: the bug's report is WARN. The control's is INCONCLUSIVE, "No process has a usable GPU
+  training capture", because the GPU allocation trace was off (this torch is unvalidated); B13 does not depend on that capture,
+  and its pass is measured over 5 steps.
 
 Bug (`--seconds 1800`):
 
@@ -160,6 +171,8 @@ preflight: WARN
 Control:
 
 ```text
+preflight: INCONCLUSIVE
+  No process has a usable GPU training capture.
   [pass] Requested optimizations that did not run
       No flex_attention call ran the unfused implementation.
       Checked over 5 steps (5 microsteps, 2 min 6 s).
