@@ -1,4 +1,4 @@
-# TRL: `max_length` truncation removes every assistant label and SFT trains on with loss 0
+# TRL: `max_length` truncation removes every assistant label, and SFT keeps training with loss 0
 
 [← configuration](README.md) · [All results](../README.md)
 
