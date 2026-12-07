@@ -419,7 +419,7 @@ preflight advisory reports: <capture>
 
 ### memsage preflight report: rerun on main after memsage-core #1352, 2026-12-06
 
-The same command on the bug, one run, with MemSage built from memsage-core `main` at `ae7ecf5c3`, after [memsage-core#1352](https://github.com/teyon-ai/memsage-core/pull/1352): MemSage's wrappers of PyTorch's backward entry points and its gradient hooks now run outside Dynamo when `loss.backward()` is called inside a compiled function. The three Dynamo warnings above are gone: the only line before the report is the workload's own result. The finding is the same, at the same 995.2 MiB peak, and all of the workload's checks pass, with 376,423,936 B at the head's gradient in steps 2-8 as before. Same environment as the rerun above.
+The same command on the bug, one run, with MemSage built from memsage-core `main` at `ae7ecf5c3`, after memsage-core#1352: MemSage's wrappers of `torch.autograd.backward` and `torch.autograd.grad`, and its hooks on the autograd entry points, are now marked `torch.compiler.disable`, so Dynamo skips them when `loss.backward()` is called inside a compiled function. The three Dynamo warnings above are gone: the only line before the report is the workload's own result. The dead-reference finding is the same, at the same 995.2 MiB peak, the report's other lines name the same things (a 32.0 MiB delayed free in Inductor's generated code, 16.3 MiB in cuBLAS outside the allocator), and all of the workload's checks pass, with 376,423,936 B at the head's gradient in steps 2-8 as before. Same environment as the rerun above.
 
 ```text
 preflight: WARN
