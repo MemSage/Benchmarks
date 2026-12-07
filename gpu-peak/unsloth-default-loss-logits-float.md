@@ -73,7 +73,7 @@ peak.
 ### How it was run
 
 `memsage run --torch` on the bug, one launch, 2026-11-25, in the case's own environment, then
-`memsage report` on the capture. `memsage preflight` was not run. An earlier verification on
+`memsage report` on the capture. `memsage preflight --torch` was run on 2026-12-06 (below). An earlier verification on
 2026-11-10 (three launches) gave the same peak in backward, but 86% of it had no
 call site.
 
@@ -159,7 +159,41 @@ Key lines:
 
 ### memsage preflight report
 
-Not run for this case.
+`memsage preflight --torch --seconds 900` on the bug, one run, with MemSage built from memsage-core `main` at `1c4f3f254` against the case's own environment (above; driver 595.112.07) and run on 2026-12-06. MemSage's console output as printed; the workload's own lines are cut (`[...]`).
+
+It gives no finding about the fp32 loss. Its one warning names the model output's bf16 `logits` (1,940.0 MiB), held across the peak because the case's loop keeps the output until after `optimizer.step()`: a pattern of the loop, not this bug. The 33.0 MiB "potential leak" held through reference cycles is not this bug either; it was not investigated. On `549bcb17a` (2026-12-05) the check of parameters missing from the optimizer also warned that all 32 trainable parameters were in no optimizer. It decided that at a check taken after the training function had returned and its local optimizer had been freed, a false positive (the optimizer held all 32 and updated them), addressed by memsage-core#1295. In this run the check does not warn: it ends as not checked, and its reasons include that every optimizer it saw had been freed (`optimizers_released`).
+
+```text
+[...]
+preflight: WARN
+  Model bound automatically: PeftModelForCausalLM and AdamW (custom loop).
+  [warn] GPU memory held across a peak after its last use
+      1,940.0 MiB of GPU memory stayed allocated across the peak of step 4 (15,895.6 MiB) after its last observed use:
+  1,940.0 MiB, last used by aten::to in the forward of step 4; its release was requested outside forward, backward and the optimizer step of step 5; held by attribute logits of Qwen3_5CausalLMOutputWithPast, key 'logits' of a dict; allocated at modeling_qwen3_5.py:1934 in forward (aten::mm) (5 times)
+      Checked over 8 steps, to process exit (1 min 54 s).
+      Not checked: storage lifetimes — more storages were released than the observer keeps, so later ones were not judged.
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+  Potential leak at copy.py:261 in _reconstruct: 33.0 MiB held only through reference cycles (33.0 MiB in 2 object(s)
+  reclaimed by a forced collection at exit); the most common edge in the garbage at exit: dict -> OrderedDict (x2827)
+  (pid 1841387)
+  [pass] Requested optimizations that did not run
+      Attention ran a fused backend: aten::_scaled_dot_product_flash_attention (7 calls). Checkpointing recomputed in backward: aten::as_strided (52,220 calls), aten::select (18,774 calls), aten::expand (15,015 calls), aten::reshape (14,315 calls).
+      Checked over 8 steps, to process exit (1 min 54 s).
+      note: torch 2.10.0+cu130 was observed, but the check was tested with torch 2.14.
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 8 (rank 0): libcublas.so.13 16.3 MiB; not growing.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 8 steps, to process exit (1 min 54 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+  [pass] GPU memory freed only by garbage collection
+      No measured garbage collection freed GPU memory (floor 1.0 MiB); not every step of every process was measured.
+      Checked over 8 steps, to process exit (1 min 54 s).
+      Not checked: GPU memory freed by garbage collection — the window did not end at a step, so MemSage ran no garbage collection there.
+      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 1.67 s per process); those steps ran with this memory freed
+      note: 41 of the program's own collections reached 1.0 MiB only with other threads' frees, which are not counted (1.31 GiB freed by other threads over the collections measured per thread)
+preflight advisory reports: <capture>
+```
 
 ### How MemSage points to the problem
 
