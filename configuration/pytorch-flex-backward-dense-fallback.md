@@ -8,7 +8,7 @@
 |---|---|
 | Category | Configuration (a requested setting silently not applied) |
 | Application | PyTorch 2.14.1 (cu130), triton 3.8.0 |
-| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; reported by us as [pytorch/pytorch#208385](https://github.com/pytorch/pytorch/issues/208385) (2026-12-06, open), which asks for a warning on the fallback, or for that form to be made traceable or rejected with a clear error |
+| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; reported by us as [pytorch/pytorch#208385](https://github.com/pytorch/pytorch/issues/208385) (its own page: [new-bugs/pytorch-flex-backward-joint-graph-silent-dense](../new-bugs/pytorch-flex-backward-joint-graph-silent-dense.md)) (2026-12-06, open), which asks for a warning on the fallback, or for that form to be made traceable or rejected with a clear error |
 | Fix / control | No fix for the reporter's call form. The control is the call form that [pytorch PR #178357](https://github.com/pytorch/pytorch/pull/178357) (`0cd7fb61`, 2026-03-26, in v2.12.0 and v2.13.0) made traceable, on the same torch: a different call, not a fixed PyTorch |
 | MemSage status | Detected on the nightly 2.17.0.dev20261204 (bug and control on one build); on 2.14.1, Reported (one bug launch, control not run on that build) |
 
@@ -74,14 +74,14 @@ On the newest PyTorch release (2.15.0) and a nightly, with 2.14.1 again as a ref
 form on 2026-12-06, the same workload without MemSage, on CPython 3.12.8 for every row (the case's
 runs in the table above used CPython 3.14.4):
 
-| torch | Form | Graph breaks (FlexAttentionBackward) | Dense backward calls | Peak per attention backward | Loss at step 8 |
+| torch | Form | Graph breaks (FlexAttentionBackward) | Dense backward calls | Peak per attention backward (first; others) | Loss at step 8 |
 |---|---|---|---|---|---|
-| 2.14.1+cu130 | reporter's | 10 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
-| 2.14.1+cu130 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
-| 2.15.0+cu132 (newest release) | reporter's | 9 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
-| 2.15.0+cu132 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
-| 2.17.0.dev20261204+cu132 (nightly, `c9373e99f2`) | reporter's | 8 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
-| 2.17.0.dev20261204+cu132 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
+| 2.14.1+cu130 | reporter's | 10 (1) | 16 of 16 | 1616.4; 1552.4 MiB | 4.8691 |
+| 2.14.1+cu130 | PR #178357's | 0 | 0 | 68.25; 16.25 MiB | 4.8691 |
+| 2.15.0+cu132 (newest release) | reporter's | 9 (1) | 16 of 16 | 1616.4; 1552.4 MiB | 4.8691 |
+| 2.15.0+cu132 | PR #178357's | 0 | 0 | 68.25; 16.25 MiB | 4.8691 |
+| 2.17.0.dev20261204+cu132 (nightly, `c9373e99f2`) | reporter's | 8 (1) | 16 of 16 | 1616.4; 1552.4 MiB | 4.8691 |
+| 2.17.0.dev20261204+cu132 | PR #178357's | 0 | 0 | 68.25; 16.25 MiB | 4.8691 |
 
 The total graph-break count falls from release to release, but the FlexAttentionBackward break and
 the dense fallback remain.
