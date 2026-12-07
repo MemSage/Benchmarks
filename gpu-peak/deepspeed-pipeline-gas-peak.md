@@ -26,9 +26,9 @@ Part of the difference, 210.0 MiB, is a second logits tensor that the last stage
 
 The identified part: in `_exec_backward_pass`, the last stage returns right after
 `backward(self.loss)`, before the lines that free the output of `forward()` from the pipe buffer. Every
-other stage frees it. The schedule uses one pipe buffer at GAS 1 and two at GAS 2 or more, so the
-last stage keeps one fp16 logits tensor (196.5 MiB here) at GAS 1 and two at GAS 2, through the step
-and between steps. In triage, clearing the last stage's kept outputs lowered the GAS 2 peak by
+other stage frees it. The engine has two pipe buffers; at GAS 1 only one of them is filled, at GAS 2
+both are, so the last stage keeps one fp16 logits tensor (196.5 MiB here) at GAS 1 and two at GAS 2,
+through the step and between steps. In triage, clearing the last stage's kept outputs lowered the GAS 2 peak by
 210.0 MiB, to 7,113.4 MiB.
 
 The remaining 281.4 MiB (295,026,176 B) is not explained. It does not grow from GAS 2 to GAS 4.
@@ -82,24 +82,28 @@ the 208.5 MiB of extra memory between steps.
 **Attributed.** `memsage run --torch` on the last stage gives the exact peak, 7,323.4 MiB, and places
 it in backward at GAS 2 and after backward at GAS 1. But it names no finding (`NO SUSTAINED
 GROWTH`), and the difference is all in "other sites": its largest sites are ZeRO-1's own buffers in
-both arms. `memsage preflight --torch`, on a build with memsage-core PR #1344, which made it bind
-the model of a DeepSpeed `PipelineEngine`, reports 393.0 MiB held across the peak after its last use:
-196.5 MiB storages allocated at the stage's `forward`, the size of the last stage's logits. That is
-the kept logits, the identified part of the bug. It was run on the bug only, and nothing in either
-report accounts for the other 281.4 MiB.
+both arms. `memsage preflight --torch`, on memsage-core `main`, binds the pipeline's model and warns
+in both arms that logits-sized storages, allocated in the last stage's `forward` and held in a list,
+stay allocated across the peak after their last use: 393.0 MiB (two 196.5 MiB tensors) on the bug,
+196.5 MiB (one) on the control. Its warning describes the identified mechanism, which both arms share,
+and its amounts differ by exactly the second kept tensor. Since the control warns too, the warning
+alone does not tell the arms apart, and nothing in either report accounts for the other 281.4 MiB.
 
 ### How it was run
 
 - `memsage run --torch` inside each of the two torchrun workers, rank 1 (the last stage) read with
   `memsage report --json`, 3 launches per arm, 2026-11-10, memsage-core `95c86a8d`.
-- `memsage preflight --torch`, bug arm only, 2026-12-06, memsage-core PR #1344 (`2e1f47d7c`, its
-  Python files over `1c4f3f254`). Earlier builds did not bind a model here (`custom_loop_no_model`:
-  ZeRO-1 in a `PipelineEngine`, memsage-core#1333), so their reports said the model checks did not
-  run. PR #1344 merged on 2026-12-07 as `937fb4307`; the case was not run again on the merged build.
+- `memsage preflight --torch --output DIR --command -- torchrun --standalone --nproc-per-node=2
+  workload.py --variant VARIANT`, one launch per arm, 2026-12-07, memsage-core `main` at
+  `84571be35`, with its default 5-step window. That build includes memsage-core PR #1344 (merged as
+  `937fb4307`), which binds the model of a DeepSpeed `PipelineEngine`; earlier builds did not
+  (`custom_loop_no_model`, memsage-core#1333), so their reports said the model checks did not run.
+  Under `preflight` the workload's peaks were 7,679,122,944 B (bug) and 7,163,895,808 B (control),
+  20,992 B above the recorded ones, and both arms passed their checks.
 
 | | |
 |---|---|
-| MemSage | memsage-core `95c86a8d` (`run`); PR #1344 at `2e1f47d7c` (`preflight`) |
+| MemSage | memsage-core `95c86a8d` (`run`, 2026-11-10); `main` at `84571be35` (`preflight`, 2026-12-07) |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.14.1+cu130 |
 | Libraries | DeepSpeed 0.19.9, Triton 3.8.0 |
@@ -153,23 +157,82 @@ Key lines:
 
 ### memsage preflight report
 
-Bug arm only, on PR #1344's build. The rendered report was not kept; its finding, as recorded:
-the model is bound on both ranks (`PipelineModule` and AdamW), and "GPU memory held across a peak
-after its last use" reports 393.0 MiB across step 3's peak (7,311.2 MiB): 196.5 MiB storages "held by
-item 0 of a list", allocated at `scenario.py:86` in `forward`, 12 times.
+Bug (GAS 2), the end of the launch's output, with the output directory written as `<output>` and the
+GPU UUID elided:
 
-Key facts:
+```text
+preflight: WARN
+  Model bound automatically: PipelineModule and AdamW (custom loop; found through DeepSpeed ZeRO-1 in a pipeline engine, whose one parameter group's optimizer step is the training step).
+  [warn] Ranks sharing one GPU
+      GPU cuda:0 (GPU-…) is used by 2 ranks on one host: rank 1 holds 11.2 GiB, and rank 0 holds 8.6 GiB on it too (PyTorch reserved memory, the largest at a sample).
+      Checked over 5 steps (12.8 s).
+      -> Each rank should keep its memory on its own GPU: call torch.cuda.set_device(local_rank) before any CUDA work, and load models with device_map={"": local_rank} or without device_map.
+  [warn] GPU memory held across a peak after its last use
+      393.0 MiB of GPU memory stayed allocated across the peak of step 3 (7,311.2 MiB) after its last observed use:
+  196.5 MiB, last used by aten::to outside forward, backward and the optimizer step of step 3; its release was requested outside forward, backward and the optimizer step of step 4; held by item 0 of a list; allocated at scenario.py:86 in forward (aten::mm) (6 times)
+      Checked over 5 steps (12.8 s).
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 5, per rank (ranks 0-1): libcublas.so.13 16.3 MiB; not growing.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 5 steps (12.8 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (12.8 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (10 in all, 0.80 s per process); those steps ran with this memory freed
+  [skip] 2 checks not decided (why: --json): Redundant copies under sharding; Losses, gradients and parameter updates with no learning signal
+preflight advisory reports: <output>
+```
 
-- 196.5 MiB is the size of one of the last stage's fp16 logits tensors (1 × 2048 × 50,304 × 2 B).
-- 393.0 MiB is two of them alive across the peak at once, the two pipe buffers that the last stage
-  does not free at GAS 2.
-- "held by item 0 of a list": the pipe buffer list that holds the forward outputs.
+Control (GAS 1), the same way:
+
+```text
+preflight: WARN
+  Model bound automatically: PipelineModule and AdamW (custom loop; found through DeepSpeed ZeRO-1 in a pipeline engine, whose one parameter group's optimizer step is the training step).
+  [warn] Ranks sharing one GPU
+      GPU cuda:0 (GPU-…) is used by 2 ranks on one host: rank 1 holds 9.3 GiB, and rank 0 holds 8.6 GiB on it too (PyTorch reserved memory, the largest at a sample).
+      Checked over 5 steps (10.3 s).
+      -> Each rank should keep its memory on its own GPU: call torch.cuda.set_device(local_rank) before any CUDA work, and load models with device_map={"": local_rank} or without device_map.
+  [warn] GPU memory held across a peak after its last use
+      196.5 MiB of GPU memory stayed allocated across the peak of step 3 (6,823.4 MiB) after its last observed use:
+  196.5 MiB, last used by aten::to outside forward, backward and the optimizer step of step 3; its release was requested outside forward, backward and the optimizer step of step 4; held by item 0 of a list; allocated at scenario.py:86 in forward (aten::mm) (3 times)
+      Checked over 5 steps (10.3 s).
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 5, per rank (ranks 0-1): libcublas.so.13 16.3 MiB; not growing.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 5 steps (10.3 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (10.3 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (10 in all, 0.78 s per process); those steps ran with this memory freed
+  [skip] 2 checks not decided (why: --json): Redundant copies under sharding; Losses, gradients and parameter updates with no learning signal
+preflight advisory reports: <output>
+```
+
+Key lines:
+
+- Bug: `393.0 MiB of GPU memory stayed allocated across the peak of step 3 (7,311.2 MiB)`, made of
+  196.5 MiB storages `held by item 0 of a list; allocated at scenario.py:86 in forward`. 196.5 MiB is
+  one of the last stage's fp16 logits (1 × 2048 × 50,304 × 2 B), and 393.0 MiB is two of them: the
+  two pipe buffers that the last stage does not free. The 7,311.2 MiB is the requested bytes
+  `preflight` tracks at that peak; the allocator's exact peak is 7,323.4 MiB.
+- Control: the same warning with 196.5 MiB, one logits tensor, across step 3's peak (6,823.4 MiB
+  requested; 6,832.0 MiB exact). The last
+  stage keeps its forward output at GAS 1 too; there it is one tensor.
+- `Ranks sharing one GPU` in both arms: the case runs its two pipeline stages as two processes on one
+  GPU (see Reproduction), so this warning is about the case's setup, not the bug.
 
 ### How MemSage points to the problem
 
 `memsage run` shows the size of the problem and where it is: 491.4 MiB more at GAS 2, in backward, on
 the last stage only. Its listed sites are ZeRO-1's buffers, which do not change with GAS, so they do
-not lead to the cause. `preflight` does: it names two logits-sized tensors kept in a list across the
-peak after their last use. A user who follows that to DeepSpeed's pipe buffers finds the last stage's
-early return in `_exec_backward_pass`, before outputs are freed. That explains 210 MiB of the
-difference; MemSage does not point to the other 281.4 MiB.
+not lead to the cause. `preflight` does: it names logits-sized tensors in a list, kept across the peak
+after their last use, two at GAS 2 and one at GAS 1. A user who compares the two reports, or follows
+the list to DeepSpeed's pipe buffers, finds the last stage's early return in `_exec_backward_pass`,
+before outputs are freed. That explains 210 MiB of the peak difference; MemSage does not point to
+the other 281.4 MiB.
