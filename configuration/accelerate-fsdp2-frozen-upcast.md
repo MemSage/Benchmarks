@@ -30,8 +30,9 @@ if accelerator.mixed_precision != "no" and (model_dtype is None or model_dtype !
     model = model.to(torch.float32)          # every floating parameter, frozen ones included
 ```
 
-A plain `nn.Module`, as in the issue's PEFT setting and in this case's model with hand-written LoRA layers, has no `dtype`, so under bf16 mixed precision every
-floating parameter is converted, including the frozen base. PR #3848 upcasts only parameters that
+A plain `nn.Module`, as in the issue's PEFT setting and in this case's model with hand-written LoRA
+layers, has no `dtype`, so under bf16 mixed precision every floating parameter is converted,
+including the frozen base. PR #3848 upcasts only parameters that
 require grad and are not already fp32.
 
 ### Reproduction
