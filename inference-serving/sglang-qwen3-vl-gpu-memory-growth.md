@@ -330,7 +330,7 @@ Key lines:
 
 ### memsage preflight report: rerun on main, 2026-12-06
 
-`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. **This run did not report the bug.** The CUDA OOM came at wave 10, while the scheduler's GPU growth (45.1 MiB/s) was still an unconfirmed candidate, so no finding was made. The run above confirmed it before its OOM. The headline lists native growth in xgrammar, likely the grammar matchers of the requests the bug keeps alive (not confirmed). The scheduler's summary:
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. **This run did not report the bug.** The CUDA OOM came at wave 10, while the scheduler's GPU growth (45.1 MiB/s) was still an unconfirmed candidate, so no finding was made. The run above confirmed it before its OOM; the next rerun (below) reports it again, as unconfirmed growth. The headline lists native growth in xgrammar, likely the grammar matchers of the requests the bug keeps alive (not confirmed). The scheduler's summary:
 
 ```text
 POTENTIAL LEAK
@@ -346,6 +346,34 @@ IMPACT
                                     MiB, at compiler.py:81 get_arg_specialization
   GPU growth      not judged        21 time windows watched (840 s) (candidate unconfirmed)
 ```
+
+### memsage preflight report: rerun on main after memsage-core #1305, 2026-12-07
+
+`memsage preflight --torch --seconds 420` on the bug, one run, with MemSage built from memsage-core `main` at `5ea40a81d` and run on 2026-12-07; Python 3.12, PyTorch 2.8.0+cu128, NVIDIA RTX PRO 4500 Blackwell, driver 595.112.07. No control was run. memsage-core #1305 changed `preflight` to report a GPU growth that a CUDA OOM ends before a second window confirms it, as unconfirmed growth; in the same situation the `549bcb17a` run above said "candidate unconfirmed". In this run the CUDA OOM came at wave 9, and the scheduler's growth is reported, not confirmed, at the leaking line. The scheduler's summary:
+
+```text
+PERSISTENT GROWTH  not confirmed: the process hit CUDA OOM first
+CUDA allocation floor grew 41.2 MiB/s over windows 19-23, until a CUDA OOM 121 s after it began; a second window never
+confirmed it
+
+IMPACT
+  growth          41.2 MiB/s        CUDA allocation floor, 10 s windows 19-23, R² 0.99; rate of one window, not
+                                    confirmed, until a CUDA OOM 121 s after it began
+  not freed       4,292.6 MiB       allocated in the last 105 s, not freed for 5 s or more (estimated from samples)
+  freed by a gc   1,562.6 MiB       GPU memory one garbage collection freed; allocated memory 24,485.1 MiB -> 22,922.5
+                                    MiB, at jit.py:609 run
+
+POTENTIAL LEAK
+  Potential leak of GPU memory at sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend: CUDA
+  allocation floor grew 41.2 MiB/s over windows 19-23, until a CUDA OOM 121 s after it began; a second window never
+  confirmed it (pid 2340759)
+
+EVIDENCE  observed
+  allocation site sglang/srt/managers/schedule_batch.py:1413 ScheduleBatch.prepare_for_extend
+                  4,155.8 MiB       144 blocks
+```
+
+The headline's other `POTENTIAL LEAK` lines are small native host growths in the scheduler (xgrammar, cuDNN; 3.5 MiB at most), as in the 2026-12-06 run.
 
 ### How MemSage points to the problem
 
