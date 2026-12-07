@@ -10,7 +10,7 @@
 | Application | transformers at `ad032352` (5.10.0.dev0, the fix's first parent); torch 2.9.1+cu128, accelerate 1.13.0, tokenizers 0.22.2 |
 | Upstream report | [huggingface/transformers#46315](https://github.com/huggingface/transformers/issues/46315) (transformers 5.9.0, closed by the fix); introduced by [PR #40936](https://github.com/huggingface/transformers/pull/40936); fixed by [huggingface/transformers#46323](https://github.com/huggingface/transformers/pull/46323) (merged 2026-06-03 as `d3f05911`, first released in v5.11.0) |
 | Fix / control | The same tree with `d3f05911`'s diff applied (one file, +7 -2) |
-| MemSage status | Reported |
+| MemSage status | Detected |
 
 ### Summary
 
@@ -72,7 +72,9 @@ CPU probe of the collator (16 x 128 tokens) gave 76 / 191 / 412 ms for the bug a
 
 ### Verdict
 
-**Reported.** On the one bug launch, `memsage perf` gives a `dataloader` performance verdict: each step
+**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `dataloader` verdict (DataLoader wait 86%, no workers, step thread CPU-busy) in 3 of 3 bug launches, and no step-time verdict in 3 of 3 fixed launches (DataLoader wait 4-5%). These are memsage perf (step time) findings, not memory findings. Its advice, worker processes, is not the upstream fix, which is in the tokenizer's lookup.
+
+Earlier (2026-11-29): On the one bug launch, `memsage perf` gives a `dataloader` performance verdict: each step
 waits 87% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
 the whole time it waits. These are memsage perf (step time) findings, not memory findings. Its advice,
 worker processes, is not the upstream fix, which is in the tokenizer's lookup.
@@ -142,6 +144,27 @@ Bottleneck: waiting for data (step thread CPU-busy), 87% of step time; in the pa
 Step time: 459–524 ms median (p90 459–524 ms) over 125 judged steps, without MemSage's own timed work (0.2% of step time); DataLoader wait 87%, CUDA sync and copy 11%, CUDA memory calls 0%, other 3%; GPU busy 15% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 1. Each step waits 87% of its time for DataLoader 1 (no workers); GPU busy 15% (mean of 60 samples) (a graphics process, such as a display server, also used the device; its rendering is in this share) during these steps' time range. At most 87% shorter steps. While the step waited, the step thread was running or ready to run 100% of the time. Change to try: use worker processes (num_workers > 0) (it has no workers).
 cuda:0: in the pace window (steps 5-36), in 12 of 12 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 87%, sampled).
+```
+
+### memsage perf report: both arms on main, 2026-12-06
+
+MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, 3 launches per arm; perf stops each launch at its default limit. Bug: `dataloader` in 3 of 3 (86%, 126 steps judged each). Fixed: no verdict in 3 of 3 (522-669 steps judged). Key lines of launch #0 of each arm:
+
+Bug:
+
+```text
+Bottleneck: waiting for data (step thread CPU-busy), 86% of step time; in the pace window this process had no queued GPU work for a median 87% of the step on cuda:0.
+196 steps of the optimizer source, 126 eligible over 60.0 s; stopped: 100 eligible steps over at least 60 s
+Step time: 459–524 ms median (p90 459–524 ms) over 126 judged steps, without MemSage's own timed work (0.2% of step time); DataLoader wait 86%, CUDA sync and copy 11%, CUDA memory calls 0%, other 3%; GPU busy 13% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step waits 86% of its time for DataLoader 1 (no workers); GPU busy 13% (mean of 60 samples) (a graphics process, such as a display server, also used the device; its rendering is in this share) during these steps' time range. At most 86% shorter steps. While the step waited, the step thread was running or ready to run 100% of the time. Change to try: use worker processes (num_workers > 0) (it has no workers).
+```
+
+Fixed:
+
+```text
+Bottleneck: GPU work. In the pace window this process had work queued for a median 91% of the step on cuda:0, and no host cause reached its threshold.
+741 steps of the optimizer source, 669 eligible over 60.1 s; stopped: 100 eligible steps over at least 60 s
+Step time: 65.5–81.9 ms median (p90 131–164 ms) over 669 judged steps, without MemSage's own timed work (0.8% of step time); DataLoader wait 5%, CUDA sync and copy 78%, CUDA memory calls 0%, other 17%; GPU busy unavailable (other_process)
 ```
 
 ### How MemSage points to the problem
