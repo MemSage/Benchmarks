@@ -66,11 +66,11 @@ queues and that the workers' thread-state C stack bounds do not match their actu
 ### How it was run
 
 One run of the bug per mode through the case's `run_bug.sh`, with the default load (500,000
-requests).
+requests): `run` on 2026-11-30, `preflight` on 2026-11-27.
 
 | | `run` | `preflight` |
 |---|---|---|
-| MemSage build | 2026-11-25 | 2026-11-27 |
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | 2026-11-27 |
 | Python | CPython 3.14.4 | CPython 3.14.4 |
 | Libraries | Pyronova at `caffab79`, built with Rust 1.93.1 | same |
 | Hardware | x86_64 Linux, CPU service | same |
@@ -81,36 +81,45 @@ service reached 2,037 MiB and took 80 s to exit while the capture was written.
 
 ### memsage run report
 
-`memsage run`, 2026-11-25: the output MemSage printed when the service exited,
-taken from the service log, without the service's own log lines.
+`memsage run` through `run_bug.sh`, 2026-11-30, rendered on 2026-12-04 with `memsage report` from
+the capture it wrote. The service handled the 500,000 measured requests and exited 0. It ran in the
+login session's cgroup, so `host peak` and the `/dev/shm` line count other programs of that session;
+the service's own peak is `process peak 1,165.4 MiB`. A `run` of the fixed engine on 2026-11-30
+reported `NO LEAK DETECTED`.
 
 ```text
-memsage · run · overhead not measured   collector 9.3 ms CPU/s, peak RSS 36.3 MiB
+memsage · run · overhead not measured   collector 11.6 ms CPU/s, peak RSS 37.9 MiB
 ────────────────────────────────────────────────────────────────────────────
-NO VERDICT  host-only run
-Host memory and processes were recorded; torch is not importable here, so CUDA was not recorded
 
 CPU MEMORY
-  host peak       15,238.2 MiB      highest sampled cgroup usage across the run (every process in it); latest cgroup
-                                    /user.slice/user-1001.slice/session-230.scope, now 11,505.7 MiB; no cgroup limit
+  host peak       5,229.3 MiB       highest sampled cgroup usage across the run (every process in it); latest cgroup
+                                    /user.slice/user-1001.slice/session-57.scope, now 4,186.3 MiB; no cgroup limit
                                     recorded
+  /dev/shm        0 MiB             /dev/shm/sglang_loads_07dd976c9d1c_bda6758c.shm appeared during this run and is
+                                    still mapped by pid 130763
+  process peak    1,165.4 MiB       the root process's own highest resident memory (the kernel's high-water mark, VmHWM)
+  peak sampled    1,137.1 MiB       highest RSS sampled at an allocation or a big block's free, 28.3 MiB below the
+                                    high-water mark; running then: no Python stack (other interpreter)
 
 WINDOWS
-  windows         5 opened          4 deferred
-  results         9 retained        0 evicted
-  window 1        host_growth       sites ok
-  window 2        host_growth       holders ok, sites ok
+  windows         8 opened          4 deferred
+  results         12 retained       0 evicted
+  window 1        host_high_water   sites ok
+  window 2        host_high_water   sites ok
   window 3        host_growth       holders ok, sites ok
-  window 4        hunt              holders ok, hunt ok
-  window 5        host_growth       interrupted: exit; holders ok, sites ok
-  window 5 site 1 6.4 MiB           verification_counts (<string>:381)
-  window 5 site 2 6.4 MiB           verification_counts (<string>:381)
-  window 5 site 3 6.4 MiB           verification_counts (<string>:381)
-  window 5 site 4 6.4 MiB           verification_counts (<string>:381)
-  window 5 site 5 2.8 MiB           no Python frames
+  window 4        host_high_water   sites ok
+  window 5        host_growth       holders ok, sites ok
+  window 6        hunt              holders ok, hunt ok
+  window 7        host_high_water   sites ok
+  window 8        host_growth       holders ok, sites ok
+  window 8 site 1 11.4 MiB          no Python frames
+  window 8 site 2 11.4 MiB          no Python frames
+  window 8 site 3 11.4 MiB          no Python frames
+  window 8 site 4 11.4 MiB          no Python frames
+  window 8 site 5 3.0 MiB           no Python frames
 
 PROCESSES
-  root            pid 1013934       ended, exit 0
+  root            pid 128759        ended, exit 0
   joined          0 processes       no other Python process joined
 
 NEXT
@@ -125,7 +134,7 @@ NEXT
 ╚════════════════════════════════════════════════════════════════════╝
 Suspect #1  [PYTHON OBJECT]  dict — observed in multiple worker interpreters
   Evidence      : inferred, not observed
-  Kept alive by : UNKNOWN — 1–3 reference(s) per sampled object not explained by
+  Kept alive by : UNKNOWN — 1–2 reference(s) per sampled object not explained by
                   any Python holder
   Holder        : none observed
   Related native call: src/interp.rs:1486 in pyreframework_engine::interp::SubInterpreterWorker::call_handler
@@ -133,7 +142,7 @@ Suspect #1  [PYTHON OBJECT]  dict — observed in multiple worker interpreters
   Related native call: pyo3-ffi-0.28.3/src/refcount.rs:297 in pyo3_ffi::refcount::Py_DECREF
 Suspect #2  [PYTHON OBJECT]  _PyreResponse — observed in multiple worker interpreters
   Evidence      : inferred, not observed
-  Kept alive by : UNKNOWN — 1–2 reference(s) per sampled object not explained by
+  Kept alive by : UNKNOWN — 1 reference(s) per sampled object not explained by
                   any Python holder
   Holder        : none observed
 Suspect #3  [PYTHON OBJECT]  tuple — observed in multiple worker interpreters

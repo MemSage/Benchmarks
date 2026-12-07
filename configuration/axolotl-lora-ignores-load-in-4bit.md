@@ -203,6 +203,22 @@ Key lines:
   (27.5 GiB): what was actually loaded.
 - `"code": "LORA_BASE_QUANT_REQUEST_NOT_APPLIED"`: the finding code, in the JSON only.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. No control was run. E8 still reports the bug. The GPU capture worked this time; the earlier one-launch rerun had it unavailable. A second warning is new: two NCCL communicators, each with one rank, created for DeepSpeed's single-GPU process groups, hold 776.0 MiB. That is the known [NVIDIA/nccl#2363](https://github.com/NVIDIA/nccl/issues/2363) pattern, not this case's bug. Key lines of the console output:
+
+```text
+Saving the dataset (1/1 shards): 100%|██████████| 2/2 [00:03<00:00,  1.68s/ examples]
+`torch_dtype` is deprecated! Use `dtype` instead!
+
+Loading checkpoint shards:   0%|          | 0/16 [00:00<?, ?it/s]
+      [...]
+Loading checkpoint shards:  75%|███████▌  | 12/16 [00:01<00:00,  9.56it/s]
+Loading checkpoint shards:  81%|████████▏ | 13/16 [00:01<00:00,  9.05it/s]
+Loading checkpoint shards:  88%|████████▊ | 14/16 [00:01<00:00,  8.93it/s]
+Loading checkpoint shards: 100%|██████████| 16/16 [00:01<00:00, 10.39it/s]
+```
+
 ### How MemSage points to the problem
 
 The user sees the exact configuration line that asked for 4-bit weights (`config.yml:4

@@ -135,6 +135,19 @@ Key lines:
 - `"live_bytes_end": 1618247196` in 12,347,267 allocations: about 1.5 GiB live at the end.
 - The second line (`__Pyx__PyNumber_Subtract_object_object`, 73.9 KiB) and the two small `/dev/shm` files are not this bug.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight --seconds 600` on the bug through the case's `run_bug.sh`, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. **This run did not report the bug.** All 7,000 requests finished in about 200 s, against about 529 s in the run above. The root process grew to 1.6 GiB and never freed it, but the growth stopped early in the 600 s window, and MemSage judged it `no_growth`. The process table:
+
+```text
+captured processes: recorded
+       pid     ppid kind         peak    at exit  state  command
+   1434301  1434300 root      1.6 GiB    1.6 GiB  complete  -m --model-path <path>
+   1434391  1434301 exec     97.5 KiB   37.2 KiB  complete  -c
+   1434392  1434301 exec      2.2 GiB    1.2 GiB  complete  -c --multiprocessing-fork
+   1434393  1434301 exec    132.5 MiB   64.7 MiB  complete  -c --multiprocessing-fork
+```
+
 ### How MemSage points to the problem
 
 A user sees a `POTENTIAL LEAK` of 725.1 MiB in the root process (HTTP server and tokenizer manager) whose Python caller is `prometheus_client/mmap_dict.py:104 (_init_value)`. That names Prometheus metric storage as what grows, which in multiprocess mode grows with each new label set. The user then looks for an unbounded label value and finds the request priority used as a label (and `_known_priorities`), which the unmerged PR #20828 addresses. No holder is named, so the step from metric storage to the priority label is the user's.

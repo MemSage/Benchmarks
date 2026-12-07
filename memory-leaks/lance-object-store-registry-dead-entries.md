@@ -67,73 +67,76 @@ key strings, `conversions/std/string.rs:155`, 165.8 MiB, and traced what holds t
 allocated in the object-store provider (`providers.rs:333`). `memsage run` reported
 `POTENTIAL MEMORY LEAK DETECTED (1 suspect)`, the growing site `LanceDataset.__init__`
 (`dataset.py:908`), the Python call that opens a dataset, with a native stack into
-`with_storage_options`.
+`with_storage_options`; the same `run` of the fixed variant on 2026-11-30 reported `NO LEAK
+DETECTED`.
 
 ### How it was run
 
 One run of the bug per mode, plain (host-memory) modes, on the case's workload: 60,000 dataset opens
-with distinct 4,096-byte storage-option tokens, paced 2 ms apart.
+with distinct 4,096-byte storage-option tokens, paced 2 ms apart. `run` on 2026-11-30, `preflight`
+on 2026-11-27.
 
 | | `run --no-live` | `preflight --native-holders` |
 |---|---|---|
-| MemSage build | 2026-11-26 | 2026-11-27 |
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | 2026-11-27 |
 | Python | CPython 3.13.18 | CPython 3.13.18 |
 | Libraries | Lance at `03ba7e743`, built from source with line tables; pyarrow 26.0.1 | same |
 | Hardware | x86_64 Linux, CPU workload | same |
 
-In the `run` launch the workload could not write its own result file at the end (`FileNotFoundError`
-on its output path), after the opens had finished, so the report opens with `TARGET FAILED`.
-
 ### memsage run report
 
-`memsage run --no-live`, 2026-11-26, rendered afterwards with `memsage report`.
+`memsage run --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`. The program
+finished all opens and exited 0.
 
 ```text
-memsage · run · overhead not measured   collector 9.5 ms CPU/s, peak RSS 44.2 MiB
+memsage · run · overhead not measured   collector 12.8 ms CPU/s, peak RSS 33.8 MiB
 ────────────────────────────────────────────────────────────────────────────
-TARGET FAILED
-The target ended with exit status 1
 
 CPU MEMORY
-  host peak       779.0 MiB         highest sampled cgroup usage across the run (every process in it); latest cgroup
+  host peak       752.4 MiB         highest sampled cgroup usage across the run (every process in it); latest cgroup
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-r19bc076dcf824da78ba15c35a92b988c.scope, now 169.4 MiB; least headroom 40,790.6
+                                    run-r7b2723e70c81432f875f3e305c86aa9c.scope, now 148.4 MiB; least headroom 40,811.6
                                     MiB at
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-r19bc076dcf824da78ba15c35a92b988c.scope
+                                    run-r7b2723e70c81432f875f3e305c86aa9c.scope
+  process peak    683.2 MiB         the root process's own highest resident memory (the kernel's high-water mark, VmHWM)
+  peak sampled    682.5 MiB         highest RSS sampled at an allocation or a big block's free, 0.7 MiB below the
+                                    high-water mark; running then: LanceDataset.__init__ (lance/dataset.py:908) ← …
+  big allocations 27.1 MiB          1 blocks of 16.0 MiB or more, by Python stack: 27.1 MiB in 1 at
+                                    LanceDataset.__init__ (lance/dataset.py:908) ← …
 
 WINDOWS
-  windows         3 opened          2 deferred
+  windows         2 opened          2 deferred
   results         3 retained        0 evicted
   window 1        host_growth       sites ok
   window 2        host_growth       holders ok, sites ok
-  window 3        host_growth       no result
-  window 2 site 1 110.1 MiB         LanceDataset.__init__
+  window 2 site 1 116.1 MiB         LanceDataset.__init__
                                     (
                                     runtime/variants/bug/lance/dataset.py:908) <- dataset
                                     (
                                     runtime/variants/bug/lance/__init__.py:303)
-  window 2 site 2 1.8 MiB           LanceDataset.__init__
+  window 2 site 2 2.8 MiB           LanceDataset.__init__
                                     (
                                     runtime/variants/bug/lance/dataset.py:908) <- dataset
                                     (
                                     runtime/variants/bug/lance/__init__.py:303) (estimated from samples)
   window 2 site 3 0.0017 MiB        _loader_status
                                     (memsage/engine/_bootstrap/
-                                    _memsage_engine.py:912) <- costs
+                                    _memsage_engine.py:1027) <- costs
                                     (memsage/engine/_bootstrap/
-                                    _memsage_engine.py:995)
-  window 2 site 4 0.0014 MiB        _rss_bytes
+                                    _memsage_engine.py:1110)
+  window 2 site 4 0.0016 MiB        _loader_status
                                     (memsage/engine/_bootstrap/
-                                    _memsage_engine.py:920) <- costs
+                                    _memsage_engine.py:1027) <- costs
                                     (memsage/engine/_bootstrap/
-                                    _memsage_engine.py:992)
-  window 2 site 5 0.0014 MiB        _rss_bytes (memsage/engine/host_root.py:90) <-
+                                    _memsage_engine.py:1110)
+  window 2 site 5 0.0013 MiB        _rss_bytes
+                                    (memsage/engine/host_root.py:90) <-
                                     HostLayer.snapshot
-                                    (memsage/engine/host_root.py:192)
+                                    (memsage/engine/host_root.py:200)
 
 PROCESSES
-  root            pid 1917359       ended, exit 1
+  root            pid 6430          ended, exit 0
   joined          0 processes       no other Python process joined
 
 NEXT
@@ -145,14 +148,15 @@ NEXT
 ╔════════════════════════════════════════════════════════════════════╗
 ║  ⚠  POTENTIAL MEMORY LEAK DETECTED (1 suspect)                     ║
 ║     Evidence: potential leak at LanceDataset.__init__              ║
-║               (lance/dataset.py:908)                               ║
+║               (runtime/variants/bug/lance/dataset.py:908)          ║
 ╚════════════════════════════════════════════════════════════════════╝
-Suspect #1  [GROWING SITE]  LanceDataset.__init__ (lance/dataset.py:908)
+Suspect #1  [GROWING SITE]  LanceDataset.__init__ (runtime/variants/bug/lance/dataset.py:908)
   Evidence      : potential leak at LanceDataset.__init__
-                  (lance/dataset.py:908); in 2 growth windows
-  Window 1      : 115.7 MiB not freed of 178.4 MiB allocated; 65% of what it
-                  allocated is kept at every age (65% to 65%) (cut: deadline)
-  Window 2      : 110.1 MiB not freed of 169.8 MiB allocated; 65% of what it
+                  (runtime/variants/bug/lance/dataset.py:908); in 2 growth
+                  windows
+  Window 1      : 114.2 MiB not freed of 176.4 MiB allocated; 65% of what it
+                  allocated is kept at every age (65% to 65%)
+  Window 2      : 116.1 MiB not freed of 179.3 MiB allocated; 65% of what it
                   allocated is kept at every age (65% to 65%) (cut: deadline)
   Native stack  : <std::alloc::System as
                   core::alloc::global::GlobalAlloc>::alloc (/rustc/48a229ceaefd4
@@ -163,39 +167,31 @@ Suspect #1  [GROWING SITE]  LanceDataset.__init__ (lance/dataset.py:908)
                   56af0985/library/std/src/collections/hash/map.rs:1439) in
                   lance.abi3.so <- with_storage_options
                   (src/dataset/builder.rs:337) in lance.abi3.so <- new
-                  (src/dataset.rs:1040) in lance.abi3.so (205 of 406 unwound
+                  (src/dataset.rs:1040) in lance.abi3.so (217 of 419 unwound
                   samples)
   Native stack  : <std::alloc::System as
                   core::alloc::global::GlobalAlloc>::alloc (/rustc/48a229ceaefd4
                   985c50990b14116b6d856af0985/library/std/src/sys/alloc/unix.rs:
                   14) in lance.abi3.so <- extract<alloc::string::String>
-                  (pyo3-0.29.3/src/types/any.rs:1326) in lance.abi3.so <- extract<pyo3::types::any::PyAny,
+                  (pyo3-0.29.3/src/types/any.rs:1326) in lance.abi3.so <-
+                  extract<pyo3::types::any::PyAny,
                   std::collections::hash::map::HashMap<alloc::string::String,
                   alloc::string::String, std::hash::r
                   (pyo3-0.29.3/src/instance.rs:1012) in lance.abi3.so <-
                   {closure#0} (pyo3-0.29.3/src/impl_/trampoline.rs:91) in
-                  lance.abi3.so (194 of 406 unwound samples)
-  Native stack  : <std::alloc::System as
-                  core::alloc::global::GlobalAlloc>::alloc (/rustc/48a229ceaefd4
-                  985c50990b14116b6d856af0985/library/std/src/sys/alloc/unix.rs:
-                  14) in lance.abi3.so <- with_capacity<alloc::alloc::Global>
-                  (/rust/deps/hashbrown-0.17.1/src/raw.rs:1661) in lance.abi3.so
-                  <- extract<pyo3::types::any::PyAny,
-                  std::collections::hash::map::HashMap<alloc::string::String,
-                  alloc::string::String, std::hash::r
-                  (pyo3-0.29.3/src/instance.rs:1012) in lance.abi3.so <-
-                  {closure#0} (pyo3-0.29.3/src/impl_/trampoline.rs:91) in
-                  lance.abi3.so (7 of 406 unwound samples)
+                  lance.abi3.so (202 of 419 unwound samples)
 Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
 ```
 
 Key lines:
 
-- `Suspect #1 [GROWING SITE] LanceDataset.__init__ (lance/dataset.py:908)`, `65% of what it
-  allocated is kept at every age`: each dataset open leaves memory behind.
+- `Suspect #1 [GROWING SITE] LanceDataset.__init__ (runtime/variants/bug/lance/dataset.py:908)`,
+  `65% of what it allocated is kept at every age`: each dataset open leaves memory behind.
 - `Native stack : ... clone<alloc::string::String, ...> ... <- with_storage_options
-  (src/dataset/builder.rs:337) <- new (src/dataset.rs:1040)` (205 of 406 samples): the kept memory
+  (src/dataset/builder.rs:337) <- new (src/dataset.rs:1040)` (217 of 419 samples): the kept memory
   is a clone of the storage-options map, made while the dataset is built.
+- `Native stack : ... extract<alloc::string::String> ...` (202 of 419 samples): the option strings
+  extracted from the Python dict.
 
 ### memsage preflight report
 

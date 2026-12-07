@@ -74,12 +74,12 @@ same site. Neither names the holder, a C++ autograd node.
 
 ### How it was run
 
-One run of the bug (configuration `B-upd`, 30 steps, under the case's pacing wrapper) per mode,
-2026-11-25.
+One run of the bug (configuration `B-upd`, 30 steps, under the case's pacing wrapper) per mode:
+`run` on 2026-11-30, `preflight` on 2026-11-25.
 
 | | `run --torch --no-live` | `preflight --torch --steps 10` |
 |---|---|---|
-| MemSage build | a MemSage development build | a MemSage development build of 2026-11-25 |
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | a MemSage development build of 2026-11-25 |
 | Pacing | 4 s per step | 1 s per step |
 | Python | CPython 3.12.8 | CPython 3.12.8 |
 | PyTorch | 2.9.1+cu128 | 2.9.1+cu128 |
@@ -88,11 +88,10 @@ One run of the bug (configuration `B-upd`, 30 steps, under the case's pacing wra
 
 ### memsage run report
 
-`memsage run --torch --no-live`, 2026-11-25, rendered afterwards with `memsage
-report`.
+`memsage run --torch --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`.
 
 ```text
-memsage · torch · overhead not measured   holder pass paused 169 ms, collector 25.8 ms CPU/s, peak RSS 82.1 MiB
+memsage · torch · overhead not measured   holder pass paused 163 ms, collector 14.0 ms CPU/s, peak RSS 85.9 MiB
 ────────────────────────────────────────────────────────────────────────────
 PERSISTENT GROWTH  outside-allocator memory not judged (reserved changing)
 CUDA allocated bytes grew 16.0 MiB per step over steps 3-7
@@ -103,7 +102,22 @@ IMPACT
   growth share    100%              of the 16.0 MiB growth in step 9 (not freed ÷ growth)
 
 CPU MEMORY
-  host peak       1,293.1 MiB       highest resident memory of the training process
+  host peak       1,295.5 MiB       highest resident memory of the training process
+  process peak    1,297.2 MiB       pid 107736's own highest resident memory (the kernel's high-water mark, VmHWM); it
+                                    ended without its last result (killed, or its connection lost); read from the record
+                                    it left; 58.8 MiB in big blocks were live when it stopped
+  peak sampled    1,297.2 MiB       highest RSS sampled at an allocation or a big block's free, 0 MiB below the
+                                    high-water mark; running then: main
+                                    (torchmetrics-autograd-graph-retention/workload.py:82) ← …
+  big at peak     90.8 MiB          blocks of 16.0 MiB or more live at the sampled peak: 38.7 MiB at _multi_tensor_adam
+                                    (torch/optim/adam.py:777) ← main
+                                    (torchmetrics-autograd-graph-retention/workload.py:94) ← …; 20.0 MiB at
+                                    LiveFacts.attach_cuda (bridge/live_facts.py:2305) ← …; 16.0 MiB at main
+                                    (torchmetrics-autograd-graph-retention/workload.py:78) ← …
+  big allocations 1,290.8 MiB       68 blocks of 16.0 MiB or more, by Python stack: 480.0 MiB in 30 at main
+                                    (torchmetrics-autograd-graph-retention/workload.py:78) ← …; 480.0 MiB in 30 at main
+                                    (torchmetrics-autograd-graph-retention/workload.py:79) ← …; 260.0 MiB in 4 at
+                                    LiveFacts.attach_cuda (bridge/live_facts.py:2305) ← …
 
 GPU MEMORY
   GPU peak        625.3 MiB         highest allocated bytes observed during recorded step 30; includes the in-step
@@ -137,7 +151,9 @@ GPU MEMORY
                                     of the peak
     call site     16.0 MiB          mse_loss:3885 (torch) <- main:85 <- <module>:130 <- <module>:23; ACTIVATION; 3% of
                                     the peak
-    other sites   28.0 MiB          4% of the peak
+    call site     16.0 MiB          MseLossBackward0 ← mse_loss:3885 (torch) <- main:85 <- <module>:130 <- <module>:23;
+                                    INTERMEDIATE; 3% of the peak
+    other sites   12.0 MiB          2% of the peak
   cuda:0 allocator at peak
                   654.0 MiB         reserved; read at the boundary after step 30; allocated 577.3 MiB, active 577.3 MiB;
                                     pending free 0 MiB (freed, waiting for other streams); cached free 76.7 MiB: 12.7

@@ -66,41 +66,44 @@ the import machinery, in subinterpreters, whose native stack ends in
 
 ### How it was run
 
-One run of the bug per mode, 2026-11-25, run by hand on the case's `leak7_test.py` (not through
-`load.py`), plain (host-memory) modes.
+One run of the bug per mode, run by hand on the case's `leak7_test.py` (not through `load.py`), plain
+(host-memory) modes: `run` on 2026-11-30, `preflight` on 2026-11-25.
 
-| | `run` | `preflight` |
+| | `run --no-live` | `preflight` |
 |---|---|---|
+| MemSage build | captured with a development build of 2026-11-29; the report was rendered on 2026-12-04 with a development build of that day | an earlier development build, run on 2026-11-25 |
 | Python | CPython 3.14.10 | CPython 3.14.10 |
 | Libraries | `leak7` built against the PyO3 fork | same |
 | Hardware | x86_64 Linux, CPU only | same |
-| Rounds | 5,000 (33 s) | 800 |
+| Rounds | 5,000 (38 s) | 800 |
 
 On the build used for `preflight`, `run` was `LEAK CHECK INCONCLUSIVE` on this program: the
-allocations are made in subinterpreters it did not then cover. The build used for `run` names their
-growing sites from samples.
+allocations are made in subinterpreters it did not then cover. The builds used for the `run` capture
+and its rendering name their growing sites from samples.
 
 ### memsage run report
 
-`memsage run` (live), 2026-11-25: the report it printed at the end of the run.
+`memsage run --no-live`, 2026-11-30, rendered on 2026-12-04 with `memsage report`. The program
+exited 0.
 
 ```text
-memsage · run · overhead not measured   collector 10.0 ms CPU/s, peak RSS 36.0 MiB
+memsage · run · overhead not measured   collector 10.6 ms CPU/s, peak RSS 35.2 MiB
 ────────────────────────────────────────────────────────────────────────────
-NO VERDICT  host-only run
-Host memory and processes were recorded; torch is not importable here, so CUDA was not recorded
 
 CPU MEMORY
-  host peak       8,764.1 MiB       highest sampled cgroup usage across the run (every process in it); latest cgroup
+  host peak       8,908.1 MiB       highest sampled cgroup usage across the run (every process in it); latest cgroup
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-rf65d2fb6336f4ec3ae34a12d00b946f6.scope, now 45.7 MiB; least headroom 40,914.3
+                                    run-r80814791c5684e179b975592aeeaaa6b.scope, now 49.4 MiB; least headroom 40,910.6
                                     MiB at
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-rf65d2fb6336f4ec3ae34a12d00b946f6.scope
-  host forecast   268.1 MiB/s       cgroup
+                                    run-r80814791c5684e179b975592aeeaaa6b.scope
+  host forecast   245.5 MiB/s       cgroup
                                     /user.slice/user-1001.slice/user@1001.service/app.slice/
-                                    run-rf65d2fb6336f4ec3ae34a12d00b946f6.scope rising toward its 40,960.0 MiB limit;
-                                    about 149 s left when warned; a forecast, not an OOM
+                                    run-r80814791c5684e179b975592aeeaaa6b.scope rising toward its 40,960.0 MiB limit;
+                                    about 163 s left when warned; a forecast, not an OOM
+  process peak    8,925.5 MiB       the root process's own highest resident memory (the kernel's high-water mark, VmHWM)
+  peak sampled    8,921.6 MiB       highest RSS sampled at an allocation or a big block's free, 3.9 MiB below the
+                                    high-water mark; running then: no Python stack (other interpreter)
 
 WINDOWS
   windows         10 opened         none deferred
@@ -114,28 +117,28 @@ WINDOWS
   window 9        host_high_water   sites ok
   window 10       host_growth       interrupted: exit; holders ok, sites ok
   window 10 site 1
-                  28.0 MiB          _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
+                  42.3 MiB          _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
                                     ExtensionFileLoader.exec_module (<frozen importlib._bootstrap_external>:1065)
                                     (estimated from samples)
   window 10 site 2
-                  3.3 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
+                  4.5 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
                                     ExtensionFileLoader.exec_module (<frozen importlib._bootstrap_external>:1065)
                                     (estimated from samples)
   window 10 site 3
-                  0.8 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
+                  0.5 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
                                     FrozenImporter.exec_module (<frozen importlib._bootstrap>:1178) (estimated from
                                     samples)
   window 10 site 4
-                  0.3 MiB           _WeakValueDictionary.__init__.<locals>.KeyedRef.__new__ (<frozen
-                                    importlib._bootstrap>:75) <- _WeakValueDictionary.setdefault (<frozen
-                                    importlib._bootstrap>:132) (estimated from samples)
-  window 10 site 5
-                  0.3 MiB           _WeakValueDictionary.setdefault (<frozen importlib._bootstrap>:126) <-
-                                    _BlockingOnManager.__enter__ (<frozen importlib._bootstrap>:170) (estimated from
+                  0.5 MiB           _compile_bytecode (<frozen importlib._bootstrap_external>:513) <-
+                                    SourceLoader.get_code (<frozen importlib._bootstrap_external>:892) (estimated from
                                     samples)
+  window 10 site 5
+                  0.3 MiB           _call_with_frames_removed (<frozen importlib._bootstrap>:491) <-
+                                    ExtensionFileLoader.create_module (<frozen importlib._bootstrap_external>:1057)
+                                    (estimated from samples)
 
 PROCESSES
-  root            pid 1289530       ended, exit 0
+  root            pid 7206          ended, exit 0
   joined          0 processes       no other Python process joined
 
 NEXT
@@ -150,25 +153,23 @@ NEXT
 ║               (<frozen importlib._bootstrap>:491) (in              ║
 ║               subinterpreters, sampled)                            ║
 ╚════════════════════════════════════════════════════════════════════╝
-  Process       : resident memory grew about 8,812.0 MiB in 33 s (266.8 MiB/s,
+  Process       : resident memory grew about 8,964.5 MiB in 38 s (235.6 MiB/s,
                   steadily); up to 99% of a window's allocations were made in
                   interpreters MemSage does not cover. Not proof of a leak:
                   caches and fragmentation grow it too
 Suspect #1  [GROWING SITE]  _call_with_frames_removed (<frozen importlib._bootstrap>:491) (in subinterpreters, sampled)
   Evidence      : potential leak at _call_with_frames_removed (<frozen
-                  importlib._bootstrap>:491) (in subinterpreters, sampled); in 4
+                  importlib._bootstrap>:491) (in subinterpreters, sampled); in 3
                   growth windows
-  Window 1      : about 4.0 MiB not freed of about 4.8 MiB allocated, estimated
-                  from 16 samples; 85% of its first-half bytes kept (cut:
+  Window 2      : about 4.5 MiB not freed of about 6.0 MiB allocated, estimated
+                  from 18 samples; 60% of its first-half bytes kept (cut:
                   deadline)
-  Window 4      : about 4.8 MiB not freed of about 5.8 MiB allocated, estimated
-                  from 19 samples; 100% of its first-half bytes kept (cut:
-                  deadline)
-  Window 9      : about 4.8 MiB not freed of about 6.5 MiB allocated, estimated
-                  from 19 samples; 69% of its first-half bytes kept (cut:
-                  deadline)
-  Window 10     : about 28.0 MiB not freed of about 36.8 MiB allocated,
-                  estimated from 112 samples; 71% of its first-half bytes kept
+  Window 9      : about 4.8 MiB not freed of about 5.0 MiB allocated, estimated
+                  from 19 samples; retention not measured (cut: deadline)
+  Window 10     : about 42.3 MiB not freed of about 50.3 MiB allocated,
+                  estimated from 169 samples; 85% of its first-half bytes kept
+  Window 10     : about 4.5 MiB not freed of about 7.5 MiB allocated, estimated
+                  from 18 samples; 69% of its first-half bytes kept
   Called from   : ExtensionFileLoader.exec_module (<frozen
                   importlib._bootstrap_external>:1065) <- _load_unlocked
                   (<frozen importlib._bootstrap>:938) <- _find_and_load_unlocked
@@ -178,28 +179,30 @@ Suspect #1  [GROWING SITE]  _call_with_frames_removed (<frozen importlib._bootst
                   pyo3::pyclass::create_type_object::create_type_object::inner
                   in leak7.so <-
                   pyo3::pyclass::create_type_object::create_type_object in
-                  leak7.so (7 of 11 unwound samples)
+                  leak7.so (8 of 19 unwound samples)
   Native stack  : PyType_GenericAlloc in python3.14 <- PyType_FromMetaclass in
                   python3.14 <-
                   pyo3::pyclass::create_type_object::create_type_object::inner
                   in leak7.so <-
                   pyo3::pyclass::create_type_object::create_type_object in
-                  leak7.so (3 of 11 unwound samples)
-  Native stack  : PyCMethod_New in python3.14 <- type_ready in python3.14 <-
-                  PyType_FromMetaclass in python3.14 <-
+                  leak7.so (7 of 19 unwound samples)
+  Native stack  : PyType_GenericAlloc in python3.14 <- PyType_FromMetaclass in
+                  python3.14 <-
                   pyo3::pyclass::create_type_object::create_type_object::inner
-                  in leak7.so (1 of 11 unwound samples)
+                  in leak7.so <-
+                  pyo3::pyclass::create_type_object::create_type_object in
+                  leak7.so (4 of 19 unwound samples)
 Status: POTENTIAL MEMORY LEAK DETECTED (1 suspect)
 ```
 
 Key lines:
 
-- `Process : resident memory grew about 8,812.0 MiB in 33 s (266.8 MiB/s, steadily)`.
+- `Process : resident memory grew about 8,964.5 MiB in 38 s (235.6 MiB/s, steadily)`.
 - `Suspect #1 [GROWING SITE] _call_with_frames_removed (<frozen importlib._bootstrap>:491) (in
-  subinterpreters, sampled)`, in 4 growth windows, `about 28.0 MiB not freed of about 36.8 MiB
+  subinterpreters, sampled)`, in 3 growth windows, `about 42.3 MiB not freed of about 50.3 MiB
   allocated` in the largest: memory allocated while importing the extension into each interpreter.
 - `Native stack : PyType_GenericAlloc ... <- PyType_FromMetaclass ... <-
-  pyo3::pyclass::create_type_object::create_type_object::inner in leak7.so` (10 of 11 samples): the
+  pyo3::pyclass::create_type_object::create_type_object::inner in leak7.so` (19 of 19 samples): the
   kept memory is the type objects PyO3 creates.
 
 ### memsage preflight report

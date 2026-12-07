@@ -73,10 +73,13 @@ listed FSDP's unshard copy as a call site of its own: `FSDPParam.init_all_gather
 512.0 MiB, which is the size of all the parameters. It raises no finding (`NO SUSTAINED GROWTH`): it
 names where the memory is, not that the copy is redundant.
 
+`memsage preflight --torch --steps 8` (2026-12-05) flags the copy itself: its check *FSDP2 parameters held twice by an unshard copy* warns that 512.0 MiB of FSDP2 parameters, all 8 of them, are held twice when backward starts, because each shard is already the whole parameter and FSDP's unshard copies it into a new buffer of the same dtype and device. It names the largest of them and gives the remedy. On the unwrapped control, in the same mode and with the same MemSage build, it gives no such warning. It also reports the same peak and site as `run` and sees no GPU growth over the 8 steps. Its other two warnings are not the unshard copy: the case's own loop keeps `out` (128.0 MiB, `scenario.py:76`) through backward, and 64.0 MiB last used by a forward `linear` stays allocated across the peak.
+
 ### How it was run
 
 `memsage run --torch` on the bug, one launch, 2026-11-25, then `memsage report` on the capture.
-`memsage preflight` was not run. An earlier verification on 2026-11-10 (three
+`memsage preflight --torch --steps 8` on the bug and on the control, one launch each, 2026-12-05
+(below). An earlier verification on 2026-11-10 (three
 launches) gave the same peak and phase, but charged the copies to the user's forward line (`run:71`)
 rather than to FSDP.
 
@@ -158,7 +161,107 @@ Key lines:
 
 ### memsage preflight report
 
-Not run for this case.
+`memsage preflight --torch --steps 8`, bug program, 2026-12-05, one process. The control (the unwrapped model) was run the same way; its report has no *FSDP2 parameters held twice* line, and its only two warnings are both about the case loop's `out`. Earlier MemSage builds could not analyse an FSDP2 rank in this mode: FSDP2's parameters are DTensors, which the capture reads through their local shard.
+
+| | |
+|---|---|
+| MemSage build | MemScope analysis and deep provider, built with CUDA 13.0 |
+| Python | CPython 3.12.8 |
+| PyTorch | 2.14.1+cu130 |
+| Libraries | NCCL 2.30.7 |
+| GPU | NVIDIA RTX PRO 4500 Blackwell, 32 GB, driver 595.112.07 |
+
+```text
+preflight: WARN
+  Model bound automatically: ReplicateSequential and SGD (custom loop).
+  [warn] GPU memory held only by dead Python references
+      128.0 MiB is held only by locals the code does not read again, held through backward of step 2 (this call's peak 2,560.0 MiB, the step's peak):
+  out (128.0 MiB)  scenario.py:76 in run, deleted at line 77
+    last read or written by mean outside forward, backward and the optimizer step of step 2
+  128.0 MiB of it idle across the step's peak; not saved for backward
+      Checked over 8 steps (6.0 s).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [warn] GPU memory held across a peak after its last use
+      192.0 MiB of GPU memory stayed allocated across the peak of step 3 (2,560.0 MiB) after its last observed use:
+  128.0 MiB, last used by aten::mean outside forward, backward and the optimizer step of step 3; its release was requested outside forward, backward and the optimizer step of step 3; held only by out, scenario.py:76 in run (dead references, B14); not saved for backward; allocated at scenario.py:71 in run (aten::mm) (7 times)
+  64.0 MiB, last used by aten::linear in the forward of step 3; its release was requested in backward of step 3; held by key 'weight' of a dict, item 0 of a list (7 times)
+      Checked over 8 steps (6.0 s).
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+  [warn] FSDP2 parameters held twice by an unshard copy
+      512.0 MiB of FSDP2 parameters held twice when backward starts: 8 parameters whose shard is already the whole parameter (`replicate()`), copied by FSDP's unshard into a new buffer with the same dtype and device (`0.weight`, 64.0 MiB; `1.weight`, 64.0 MiB; `2.weight`, 64.0 MiB; …).
+      -> FSDP2 copies a shard at every unshard even when the shard is the whole parameter (PyTorch issue #201858). With one rank, run the model unwrapped, or with `DistributedDataParallel` in place of `replicate()`. Under `fully_shard`, a shard group of size 1 does not shard: shard over more ranks, or drop the wrapper on that dimension.
+  [pass] GPU memory outside the PyTorch allocator
+      No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 8.
+      Outside the allocator at step 8, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.13 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 8 steps (6.0 s).
+      note: IPC imports were not judged: no IPC call was observed in a process with a step window (workers that never bind, such as torch.multiprocessing children, are not observed).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 8 steps (6.0 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 0.50 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Losses, gradients and parameter updates with no learning signal
+
+────────────────────────────────────────────────────────────────────────────
+NO VERDICT  fixed --steps window
+GPU peak and allocation sites recorded
+
+IMPACT
+  GPU growth      none seen         8 steps watched
+
+CPU MEMORY
+  Not recorded by the training capture.
+
+GPU MEMORY
+  GPU 0 peak      2,560.0 MiB       tracked peak 2,560.0 MiB at step 1 in backward; by category below, from step 1's
+                                    startup peak; the peak is the highest bytes at an analysed point on this device;
+                                    devices are never summed
+    ACTIVATION    1,504.0 MiB       59% of the tracked peak
+    INPUT         704.0 MiB         27% of the tracked peak
+    INTERMEDIATE  320.0 MiB         12% of the tracked peak
+    AUTOGRAD      32.0 MiB          1% of the tracked peak
+    call site     1,056.0 MiB       Linear.forward:134 (torch) <- run:71 <- run:71 <- main:115; ACTIVATION; 41% of the
+                                    tracked peak; from step 1's startup peak
+    call site     512.0 MiB         FSDPParam.init_all_gather_outputs:841 (torch) <- run:71 <- run:71 <- main:115;
+                                    ACTIVATION 448.0 MiB + INPUT 64.0 MiB; 20% of the tracked peak
+    call site     512.0 MiB         FSDPParam._init_sharded_param:340 (torch) <- run:63 <- run:71 <- main:115; INPUT;
+                                    20% of the tracked peak
+    call site     224.0 MiB         MmBackward0 ← Linear.forward:134 (torch) <- run:71 <- run:71 <- main:115;
+                                    INTERMEDIATE 192.0 MiB + AUTOGRAD 32.0 MiB; 9% of the tracked peak
+    call site     128.0 MiB         run:66 <- run:71 <- main:115; INPUT; 5% of the tracked peak
+    call site     128.0 MiB         MeanBackward0 ← run:76 <- run:71 <- main:115; INTERMEDIATE; 5% of the tracked peak
+  cuda:0 outside the step
+                  2,208.0 MiB       tracked requested bytes, not in the step peaks; setup 2,208.0 MiB (until the first
+                                    training signal; includes step 1's forward); setup's call sites not known (step 1's
+                                    recorded peak, 2,560.0 MiB, is not setup's)
+  optimizer       SGD foreach (inferred)
+                                    configuration, not what executed
+  FSDP2 policy    param_dtype not set, reduce_dtype not set, mesh 1
+                                    8 units
+
+EVIDENCE  observed
+  allocation site step 1 · no Python frame, allocated by autograd::engine::evaluate_function:
+                  RegisterPostBackwardFunctionBackward
+                  448.0 MiB (partial: partial from arming)
+                                    7 × 64.0 MiB; allocated since the recording started before the first optimizer step,
+                                    still live at the step-1 optimizer post-hook, process-wide; partial from arming
+  8 more recorded entries with --verbose
+
+NEXT
+  → HTML report
+    memsage report <capture> --html report.html
+    machine-readable: memsage report <capture> --json
+    check whether growth continues in a long run (command template): memsage run --torch <your training command>
+```
+
+Key lines:
+
+- `[warn] FSDP2 parameters held twice by an unshard copy`: the bug itself, 512.0 MiB over 8 parameters, with the reason (the shard is already the whole parameter) and the remedy.
+- `GPU growth none seen 8 steps watched`: the growth check ran over the whole window and found none.
+- `GPU 0 peak 2,560.0 MiB` at step 1 in backward, the same peak `run` reports.
+- `call site 512.0 MiB FSDPParam.init_all_gather_outputs:841`: the unshard copy.
+- `[warn] GPU memory held only by dead Python references`: `out` in the case's own loop, not the upstream bug.
 
 ### How MemSage points to the problem
 
@@ -168,3 +271,7 @@ The report puts the backward peak next to a 512.0 MiB site inside FSDP's unshard
 that FSDP allocates a second, parameter-sized buffer at unshard, although `replicate()` has nothing to
 gather. That leads straight to the question the upstream fix answers: the unsharded parameter should
 be a view of the shard, not a copy.
+
+`memsage preflight` answers it directly: it checks FSDP2's own parameter state and says which
+parameters are held twice, why (the shard is already the whole parameter), and what to do instead
+(on one rank, run the model unwrapped or use `DistributedDataParallel` in place of `replicate()`).
