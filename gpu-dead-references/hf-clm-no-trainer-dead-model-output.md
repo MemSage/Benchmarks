@@ -318,6 +318,43 @@ Key lines:
 - `Not checked: dead references — some frames could not be analysed`: the check's coverage was partial,
   but it still reached this frame.
 
+### memsage preflight report: rerun on main, 2026-12-05
+
+`memsage preflight --torch` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-05; CPython 3.12.15, PyTorch 2.14.1+cu130, NVIDIA RTX PRO 4500 Blackwell. MemSage's console output as printed; the workload's own lines are cut (`[...]`). New since the run above: the warning "GPU memory held across a peak after its last use", which points at the same tensor as the dead-reference warning.
+
+```text
+[...]
+preflight: WARN
+  Model bound automatically: GPT2LMHeadModel and AdamW (custom loop).
+  [warn] GPU memory held only by dead Python references
+      392.6 MiB is held only by locals the code does not read again, held through backward of step 2 (this call's peak 5,269.7 MiB, the step's peak):
+  outputs.logits (392.6 MiB)  run_clm_no_trainer.py:642 in train, held until the function returns
+    last read or written by cross_entropy_loss in forward of step 2
+  392.6 MiB of it idle across the step's peak; not saved for backward
+      Checked over 5 steps (6.5 s).
+      Not checked: dead references — some frames could not be analysed (a function that reads its locals by name, an escaped frame or an active tracer).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [warn] GPU memory held across a peak after its last use
+      392.6 MiB of GPU memory stayed allocated across the peak of step 4 (5,269.7 MiB) after its last observed use:
+  392.6 MiB, last used by aten::cross_entropy_loss in the forward of step 4; its release was requested outside forward, backward and the optimizer step of step 5; held only by outputs.logits, run_clm_no_trainer.py:642 in train (dead references, B14); not saved for backward; allocated at modeling_gpt2.py:697 in forward (aten::mm) (3 times)
+      Checked over 5 steps (6.5 s).
+      Not checked: storage lifetimes — the search for what holds a storage reached one of its limits, so some holders may not be named.
+      -> Release the tensor once it has been used for the last time: `del` the name that keeps it, let it go out of scope before the peak (for example by taking the loss inside a helper), or set it to None. MemSage's dead references check (B14) names the name when it can. The last use is the last one observed in eager PyTorch operations; a use inside a custom CUDA kernel is not seen, so check it before freeing earlier.
+  [pass] GPU memory outside the PyTorch allocator
+      No growth in GPU memory the ledger observed outside the PyTorch allocator (families: context, host, linear; 1 device(s) over 1 rank(s); IPC imports and VMM imports not judged: no such call observed), as of step 5.
+      Outside the allocator at step 5, rank 0 cuda:0: NCCL 0.0 MiB (0 communicators in the registry), libcublas.so.13 16.3 MiB.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 5 steps (6.5 s).
+      note: IPC imports were not judged: no IPC call was observed in a process with a step window (workers that never bind, such as torch.multiprocessing children, are not observed).
+  [pass] GPU memory freed only by garbage collection
+      No step left GPU memory that only garbage collection freed (floor 1.0 MiB).
+      Checked over 5 steps (6.5 s).
+      note: MemSage ran a garbage collection at every step boundary of the window (5 in all, 0.58 s per process); those steps ran with this memory freed
+  [skip] 1 check not decided (why: --json): Losses, gradients and parameter updates with no learning signal
+preflight advisory reports: <capture>
+```
+
 ### How MemSage points to the problem
 
 The `preflight` warning names `outputs.logits` (392.6 MiB) at `run_clm_no_trainer.py:642` in `train`,

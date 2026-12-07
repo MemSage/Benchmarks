@@ -10,7 +10,7 @@
 | Application | Lightning `dae60cc8` (2.6.0-26, the fix's parent; its `rich_progress.py` is identical to 2.6.0's), rich 14.2.0, torch 2.9.1+cu128 |
 | Upstream report | [Lightning-AI/pytorch-lightning#13937](https://github.com/Lightning-AI/pytorch-lightning/issues/13937) (closed 2025-12-19); fixed by [Lightning-AI/pytorch-lightning#21321](https://github.com/Lightning-AI/pytorch-lightning/pull/21321) (merged 2025-12-19, first released in 2.6.1) |
 | Fix / control | The same tree with PR #21321's diff applied (`rich_progress.py` equal to the fix commit's) |
-| MemSage status | Reported |
+| MemSage status | Detected |
 
 ### Summary
 
@@ -68,7 +68,9 @@ refresh thread. Terminal output for 7,680 batches: 1.67 MB (bug) against 105-115
 
 ### Verdict
 
-**Reported.** `memsage perf` gives a `python_host` performance verdict on the bug arm: about a third of
+**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `python_host` verdict in `rich`, at `RichProgressBar.on_train_batch_end` (`rich_progress.py:539`), in 3 of 3 bug launches, and no `python_host` verdict in 3 of 3 fixed launches. The pace headline does not separate the arms: fixed launch #0, like the bug, says the GPU waits for the host (no queued GPU work for a median 92% of the step, against 93% on the bug), but names no code. Bug launch #0 shared the GPU with another process (`GPU busy unavailable (other_process)`). These are memsage perf (step time) findings, not memory findings.
+
+Earlier (2026-11-23): `memsage perf` gives a `python_host` performance verdict on the bug arm: about a third of
 step time is spent in `rich`, in the callback `RichProgressBar.on_train_batch_end`, while the GPU has no
 queued work. It did so in 3 of 4 bug launches; the fourth measured the same share but gave no verdict,
 because another program used the GPU during it. These are memsage perf (step time) findings, not
@@ -145,8 +147,30 @@ Step time: 164–197 ms median (p90 197–229 ms) over 309 judged steps, without
 cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 93%, sampled).
 ```
 
-Rerun once more on `main` at `7d1c9638a` (2026-12-06, same setup): the same verdict, 32% (30%–33%) of
-step time in `RichProgressBar.on_train_batch_end`.
+### memsage perf report: both arms on main, 2026-12-06
+
+MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, 3 launches per arm, stdout on a pseudo-terminal; perf stops each launch at its default limit (100 eligible steps spanning at least 60 s). Bug: `python_host` in 3 of 3 (33-34% of step time in `rich`). Fixed: no `python_host` verdict in 3 of 3; launch #0's headline is still the pace finding (the GPU waits for the host, no queued GPU work 92%), which names no code, and #1 and #2 have no finding. Key lines of launch #0 of each arm:
+
+Bug:
+
+```text
+Bottleneck: Python code on the host, 33% of step time; in the pace window this process had no queued GPU work for a median 93% of the step on cuda:0.
+421 steps of the optimizer source, 351 eligible over 60.0 s; stopped: 100 eligible steps over at least 60 s
+Step time: 131–164 ms median (p90 164–197 ms) over 351 judged steps, without MemSage's own timed work (4% of step time); DataLoader wait 4%, CUDA sync and copy 1%, CUDA memory calls 0%, other 95%; GPU busy unavailable (other_process)
+1. About 33% (31%–34%) of step time is spent in rich, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539); in the pace window, 99% of the samples taken in this code (758) saw no queued work of this process on cuda:0.
+```
+
+Fixed:
+
+```text
+Bottleneck: the GPU waits for the host; in the pace window this process had no queued GPU work for a median 92% of the step on cuda:0, with the step thread mostly in code outside operators.
+535 steps of the optimizer source, 464 eligible over 60.0 s; stopped: 100 eligible steps over at least 60 s
+Step time: 115–131 ms median (p90 131–164 ms) over 464 judged steps, without MemSage's own timed work (6% of step time); DataLoader wait 5%, CUDA sync and copy 2%, CUDA memory calls 0%, other 93%; GPU busy 2% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+```
+
+Rerun once more, bug only, on `main` at `7d1c9638a` (2026-12-06, a later build than `089e4370`; same
+setup): the same `python_host` verdict, 32% (30%–33%) of step time in
+`RichProgressBar.on_train_batch_end`.
 
 ### How MemSage points to the problem
 
