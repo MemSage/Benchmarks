@@ -5,7 +5,7 @@ upstream issues and pull requests, and reported upstream by us. One of them, the
 fallback, is a known bug that its fix did not cover; we re-reported it, and it also has a page under
 [Configuration](../configuration/pytorch-flex-backward-dense-fallback.md). Each file follows the same
 two parts as the other cases: the problem analysis, then MemSage's report, with its status
-(**Detected**, **Reported**, or not detected).
+(**Detected**, **Reported**, **Attributed**, or not detected).
 
 10 cases.
 
@@ -27,7 +27,8 @@ two parts as the other cases: the problem analysis, then MemSage's report, with 
 ## Existing reports we added measurements to
 
 Comments with a reproduction, measurements or a located cause, added by us to bugs that others had
-reported. Each bug's own page has the details.
+reported. Where the bug has a page, the page has the details. Our comment on peft#4300, a report we filed, is on
+that bug's page.
 
 | Upstream comment | What it adds | Page |
 |---|---|---|
@@ -38,4 +39,3 @@ reported. Each bug's own page has the details.
 | [hiyouga/LlamaFactory#10591](https://github.com/hiyouga/LlamaFactory/issues/10591#issuecomment-7469412135) | The cause inside LlamaFactory (layers without a trainable parameter are not checkpointed) and a possible fix | [llamafactory-zero3-lora-target-gather](../gpu-peak/llamafactory-zero3-lora-target-gather.md) |
 | [deepspeedai/DeepSpeed#7217](https://github.com/deepspeedai/DeepSpeed/issues/7217#issuecomment-7469412373) | A 4-GPU reproduction with numbers; prefetch, not reuse distance, keeps the gathered weights | no page (reproduced, not packaged as a case) |
 | [deepspeedai/DeepSpeed#4602](https://github.com/deepspeedai/DeepSpeed/issues/4602#issuecomment-7469412655) | A standalone pipeline reproduction and the located part of the cause: the last stage keeps its forward outputs | no page (attributed only) |
-| [huggingface/peft#4300](https://github.com/huggingface/peft/issues/4300#issuecomment-7470352983) | The one-line fix, PR #4301, and its measured saving | [peft-metamath-outputs-kept-through-backward](peft-metamath-outputs-kept-through-backward.md) |

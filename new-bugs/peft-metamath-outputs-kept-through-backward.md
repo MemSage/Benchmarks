@@ -8,7 +8,7 @@
 |---|---|
 | Category | New bug found by MemSage (GPU peak memory: a dead reference) |
 | Application | PEFT `method_comparison/MetaMathQA/run.py`, on `main` (`26d926a`) and in v0.18.0; run here with torch 2.14.1+cu130, transformers 4.57.6, peft 0.21.0 |
-| Upstream report | [huggingface/peft#4300](https://github.com/huggingface/peft/issues/4300), open, filed by us after MemSage found it. A maintainer reproduced it on 2026-12-07, called it "a nice small optimization", and asked whether the image-gen benchmark has the same pattern; the issue is not yet approved for a PR |
+| Upstream report | [huggingface/peft#4300](https://github.com/huggingface/peft/issues/4300), open, filed by us after MemSage found it. A maintainer reproduced it on 2026-12-07, called it "a nice small optimization", and asked whether the image-gen benchmark has the same pattern; the issue is not yet approved for a PR. [Our comment](https://github.com/huggingface/peft/issues/4300#issuecomment-7470352983) gives the one-line fix, PR #4301, and its measured saving |
 | Fix / control | [PR #4301](https://github.com/huggingface/peft/pull/4301), `del outputs` after `loss = outputs.loss`. PEFT's PR triage bot closed it unmerged on 2026-12-07 because the issue was not yet approved; it can be reopened once it is. The control is the reproduction with that change |
 | MemSage status | Detected |
 
