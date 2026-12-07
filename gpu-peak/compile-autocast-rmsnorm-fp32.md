@@ -64,11 +64,14 @@ In triage, both variants on torch 2.11.0 peaked at 1,510,385,152 B each (not par
 **Reported.** `memsage run --torch` reported the exact GPU peak, 2,000.2 MiB, in backward, with the
 norm's output (`rms_norm`, 512.1 MiB ACTIVATION) and a 512.0 MiB TEMPORARY format copy of its
 gradient among the sites at the peak. It states their sizes, not their dtypes, and gives no warning
-that the peak is too high.
+that the peak is too high. Since memsage-core `main` at `205f66e37`, `memsage preflight --torch`
+also warns on the bug program: 512.0 MiB of float32 made by a compiled region under bf16 autocast
+was alive at the 2,000.2 MiB peak. The control was not run with `preflight`.
 
 ### How it was run
 
-`memsage run --torch` on the bug program, one launch, 2026-11-25.
+`memsage run --torch` on the bug program, one launch, 2026-11-25. `memsage preflight --torch` on
+the bug program, one launch, 2026-12-07; see its section below for its build and environment.
 
 | | |
 |---|---|
@@ -154,7 +157,56 @@ Key lines:
 
 ### memsage preflight report
 
-Not run for this case.
+`memsage preflight --torch --seconds 900` on the bug program, one launch, 2026-12-07, with MemSage
+built from memsage-core `main` at `205f66e37`, after
+[memsage-core#1356](https://github.com/teyon-ai/memsage-core/pull/1356) added the check of float32
+tensors made under autocast. It ran in a shared environment (CPython 3.12.8, PyTorch 2.14.1+cu130,
+Triton 3.8.0, an NVIDIA RTX PRO 4500 Blackwell), not the case's own runtime. The control was not run, so false alarms on
+it were not checked.
+
+```text
+preflight: WARN
+  Model bound automatically: Net and AdamW (custom loop).
+  [warn] GPU memory held only by dead Python references
+      512.0 MiB is held only by locals the code does not read again, held through backward of step 2 (this call's peak 2,000.2 MiB, the step's peak):
+  out (512.0 MiB)  scenario.py:51 in run, deleted at line 54
+    last read or written by sum outside forward, backward and the optimizer step of step 2
+  512.0 MiB of it idle across the step's peak; not saved for backward
+      Checked over 8 steps, to process exit (3.6 s).
+      -> Delete the name after its last use (`del name`), or narrow its scope, for example by taking the loss inside a helper so the model's outputs die with it; the bytes then go back to the CUDA caching allocator before the peak. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [warn] Float32 tensors made under autocast at the peak
+      512.0 MiB of float32 tensors made under a lower-precision autocast was alive at the peak of step 2 on cuda:0 (2,000.2 MiB):
+  512.0 MiB float32 made by a compiled region under bfloat16 autocast at scenario.py:48 in run, in forward of step 2
+      -> Autocast keeps some operators in float32 on purpose (norms, softmax, losses), and since torch 2.12 `rms_norm` even when its input and weight are already bfloat16 (PyTorch issue #188955). Where the inputs are already in the lower precision and a float32 output is not needed, run the operator outside autocast, `with torch.autocast(device_type, enabled=False):`, or cast its output back; a bfloat16 or float16 output takes half the bytes. A lower point can move the peak to another moment, so the saving is an upper bound.
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 8 (rank 0): libcublas.so.13 16.3 MiB; not growing.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 8 steps, to process exit (3.6 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+  [pass] GPU memory freed only by garbage collection
+      No measured garbage collection freed GPU memory (floor 1.0 MiB); not every step of every process was measured.
+      Checked over 8 steps, to process exit (3.6 s).
+      Not checked: GPU memory freed by garbage collection — the window did not end at a step, so MemSage ran no garbage collection there.
+      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 1.12 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+```
+
+Key lines:
+
+- `512.0 MiB float32 made by a compiled region under bfloat16 autocast at scenario.py:48 in run, in
+  forward of step 2`: a float32 buffer that `torch.compile`'s code made under the bf16 autocast and
+  that was alive at the 2,000.2 MiB peak. It is consistent with the norm's fp32 output: the `run`
+  report above names a 512.1 MiB site at the norm's line. Line 48 is the `with torch.autocast` block,
+  whose frame the check reads, not the norm's line (39).
+- The remedy names autocast's float32 policy for `rms_norm` and the issue's workaround,
+  `torch.autocast(enabled=False)` around the operator.
+- `out (512.0 MiB) scenario.py:51 in run, deleted at line 54`: a separate finding, the case's own loop
+  keeping the model output through backward.
+
+Under `preflight`, the workload's own "same memory after every step" check fails by 512 B (step 1
+against the later steps), a mismatch separate from the 512.0 MiB finding. Earlier runs traced this difference to MemSage's own device buffers;
+that cause was not rechecked for this launch.
 
 ### How MemSage points to the problem
 
@@ -162,4 +214,6 @@ The report places the peak in backward and shows two 512 MiB sites: the norm's o
 `rms_norm` line and a format copy of its gradient. For a (8, 4096, 4096) activation that is 256 MiB in
 bf16, 512 MiB sites mean the norm runs in fp32, which leads a user to autocast's cast policy for
 `rms_norm`. Disabling autocast around the norm, as the issue suggests, halves those sites and lowers
-the peak by 512 MiB.
+the peak by 512 MiB. `memsage preflight --torch` adds what `run` does not say: memory alive at
+the peak is float32 made under bf16 autocast by the compiled region, with that remedy. It does not
+name the operator; the `run` report's site at the norm's line does.
