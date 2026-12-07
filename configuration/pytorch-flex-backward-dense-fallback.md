@@ -18,7 +18,7 @@ A ring-attention style model calls the FlexAttention backward operator directly 
 `torch.compile`. The call graph-breaks, and the operator runs its unfused Python kernel
 `sdpa_dense_backward`, which materializes the full float32 score matrix. Nothing fails and no
 warning is printed: the loss is the same as with the fused kernel. Each attention backward needs
-1552.4 MiB above its inputs, against 16.2 MiB for the traceable call form (3 of 3 runs each, twice).
+1552.4 MiB above its inputs, against 16.25 MiB for the traceable call form (3 of 3 runs each, twice).
 At the reporter's shape, `(1, 24, 8192, 8192)`, the score matrix alone is about 6.4 GB, and longer
 sequences run out of memory.
 
@@ -68,19 +68,20 @@ FlexAttentionBackward one in parentheses:
 | Form | Graph breaks (FlexAttentionBackward) | Dense backward calls | Peak per attention backward | Step time (steps 2-3) |
 |---|---|---|---|---|
 | reporter's (bug) | 10 (1) | 16 of 16 | 1552.4 MiB | 14.6-15.9 ms |
-| PR #178357's (control) | 0 | 0 | 16.2 MiB | 4.4-5.2 ms |
+| PR #178357's (control) | 0 | 0 | 16.25 MiB | 4.4-5.2 ms |
 
-On the newest PyTorch, one run of each form on 2026-12-06, the same workload without MemSage, on
-CPython 3.12.8 (the same Python for every row):
+On the newest PyTorch release (2.15.0) and a nightly, with 2.14.1 again as a reference, one run of each
+form on 2026-12-06, the same workload without MemSage, on CPython 3.12.8 for every row (the case's
+runs in the table above used CPython 3.14.4):
 
 | torch | Form | Graph breaks (FlexAttentionBackward) | Dense backward calls | Peak per attention backward | Loss at step 8 |
 |---|---|---|---|---|---|
 | 2.14.1+cu130 | reporter's | 10 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
-| 2.14.1+cu130 | PR #178357's | 0 | 0 | 16.2 MiB | 4.8691 |
+| 2.14.1+cu130 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
 | 2.15.0+cu132 (newest release) | reporter's | 9 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
-| 2.15.0+cu132 | PR #178357's | 0 | 0 | 16.2 MiB | 4.8691 |
+| 2.15.0+cu132 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
 | 2.17.0.dev20261204+cu132 (nightly, `c9373e99f2`) | reporter's | 8 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
-| 2.17.0.dev20261204+cu132 | PR #178357's | 0 | 0 | 16.2 MiB | 4.8691 |
+| 2.17.0.dev20261204+cu132 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
 
 The total graph-break count falls from release to release, but the FlexAttentionBackward break and
 the dense fallback remain.
