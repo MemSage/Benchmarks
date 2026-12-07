@@ -417,6 +417,35 @@ preflight: WARN
 preflight advisory reports: <capture>
 ```
 
+### memsage preflight report: rerun on main after memsage-core #1352, 2026-12-06
+
+The same command on the bug, one run, with MemSage built from memsage-core `main` at `ae7ecf5c3`, after [memsage-core#1352](https://github.com/teyon-ai/memsage-core/pull/1352): MemSage's wrappers of PyTorch's backward entry points and its gradient hooks now run outside Dynamo when `loss.backward()` is called inside a compiled function. The three Dynamo warnings above are gone: the only line before the report is the workload's own result. The finding is the same, at the same 995.2 MiB peak, and all of the workload's checks pass, with 376,423,936 B at the head's gradient in steps 2-8 as before. Same environment as the rerun above.
+
+```text
+preflight: WARN
+  Model bound automatically: Model and AdamW (custom loop; found by the optimizer's parameters, since no call of the model was seen outside compiled code).
+  [warn] GPU memory held only by dead Python references
+      128.0 MiB is held by torch.compile's resume frame after a graph break, not by your code, held through backward of step 2, and by nothing else at its end (this call's peak 995.2 MiB):
+  ___stack1 (128.0 MiB)  in torch_dynamo_resume_in_fused_forward_and_loss_and_backward_at_127, passed in by Dynamo at the graph break at scenario.py:127 (`logits = model.forward(input_ids)`)
+      Checked over 8 steps, to process exit (15.9 s).
+      -> `del` cannot free it: torch.compile's generated resume function holds it, not a name in your code, until the compiled function returns. Call loss.backward() outside the compiled function, or remove the graph break at scenario.py:127. TORCH_LOGS=graph_breaks shows why the function breaks.
+  Delayed free at cvggwatdmlocjm6anvr4a4eyzbyi2n5onnpoc4vu7cvjv6fz4jhy.py:1071 (Runner.call): `mul_6` holds 32.0 MiB in
+  1 Tensor on cuda:0, 3% of the 995.2 MiB peak of tracked CUDA bytes on cuda:0; Runner.call does not read it after line
+  1069 but keeps it until line 1074 deletes it (pid 1944624)
+  [info] GPU memory outside the PyTorch allocator
+      Outside the PyTorch allocator at step 8 (rank 0): libcublas.so.13 16.3 MiB; not growing.
+      Where it was allocated:
+        libcublas.so.13 16.3 MiB in 6 allocations (no symbols)
+      Checked over 8 steps, to process exit (15.9 s).
+      Informational: the ledger's coverage was incomplete (coverage_reasons in --json).
+  [pass] GPU memory freed only by garbage collection
+      No measured garbage collection freed GPU memory (floor 1.0 MiB); not every step of every process was measured.
+      Checked over 8 steps, to process exit (15.9 s).
+      Not checked: GPU memory freed by garbage collection — the window did not end at a step, so MemSage ran no garbage collection there.
+      note: MemSage ran a garbage collection at every step boundary of the window (8 in all, 1.36 s per process); those steps ran with this memory freed
+preflight advisory reports: <capture>
+```
+
 ### How MemSage points to the problem
 
 The warning says outright that the memory is held by `torch.compile`'s generated resume frame, not by
