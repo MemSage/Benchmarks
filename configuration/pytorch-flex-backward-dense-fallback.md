@@ -8,9 +8,9 @@
 |---|---|
 | Category | Configuration (a requested setting silently not applied) |
 | Application | PyTorch 2.14.1 (cu130), triton 3.8.0 |
-| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; nothing on the issue says so yet, and no new report has been filed |
+| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; reported by us as [pytorch/pytorch#208385](https://github.com/pytorch/pytorch/issues/208385) (2026-12-06, open), which asks for a warning on the fallback |
 | Fix / control | No fix for the reporter's call form. The control is the call form that [pytorch PR #178357](https://github.com/pytorch/pytorch/pull/178357) (`0cd7fb61`, 2026-03-26, in v2.12.0 and v2.13.0) made traceable, on the same torch: a different call, not a fixed PyTorch |
-| MemSage status | Reported (one bug launch; the control was not run on that build) |
+| MemSage status | Reported (2.14.1: one bug launch, control not run on that build; nightly 2.17.0.dev20261204: bug and control) |
 
 ### Summary
 
@@ -96,6 +96,11 @@ materializes the full score matrix; its unfused backward ran in 10 calls", with 
 The control was not run on that build. On an earlier build (2026-11-13) B13 passed the bug with
 measured coverage, a false pass; that was fixed before this run.
 
+On the newest PyTorch, nightly 2.17.0.dev20261204+cu132, with the same MemSage commit built against
+it, B13 warns on the bug in the same words (10 unfused backward calls, 5 steps, measured) and passes
+on the control ("No flex_attention call ran the unfused implementation.", 5 steps, measured). See
+"Both arms on the nightly" below.
+
 ### How it was run
 
 `memsage preflight --torch --steps 5 --output DIR --command -- PYTHON -s workload.py --form reporter
@@ -127,6 +132,39 @@ preflight: WARN
 ```
 
 No other check warned.
+
+### memsage preflight report: both arms on the nightly, 2026-12-06
+
+`memsage preflight --torch --steps 5`, one launch per arm, the same workload and command on torch
+2.17.0.dev20261204+cu132 (triton 3.9.0, CPython 3.14.10), MemSage built from memsage-core `main` at
+`7d1c9638a` against that torch. torch 2.15 and later declare C++20 in a way that build did not read;
+the build used the fix of [memsage-core#1349](https://github.com/teyon-ai/memsage-core/pull/1349).
+MemSage treats this torch as unvalidated, so its GPU allocation trace was off ("capture
+unavailable"); B13 does not use it, and notes that it was tested with torch 2.14.
+
+- Bug: the first launch reached no optimizer step within preflight's 600 s limit (the first compile),
+  so B13 judged 0 steps; it was rerun with `--seconds 1800`.
+- Control: the first launch ended with a segmentation fault after 10 s, before any step; the rerun
+  completed. The crash did not recur, and its cause is not known.
+
+Bug (`--seconds 1800`):
+
+```text
+preflight: WARN
+  [warn] Requested optimizations that did not run
+      flex_attention ran its unfused implementation, which materializes the full score matrix; its unfused backward ran in 10 calls. In the measured steps Dynamo left 6 frame(s) uncompiled (Attempt to trace generator) and counted 7 graph break(s); whether that caused the unfused calls is not established.
+      Checked over 5 steps (5 microsteps, 6 min 37 s).
+      note: torch 2.17.0.dev20261204+cu132 was observed, but the check was tested with torch 2.14.
+```
+
+Control:
+
+```text
+  [pass] Requested optimizations that did not run
+      No flex_attention call ran the unfused implementation.
+      Checked over 5 steps (5 microsteps, 2 min 6 s).
+      note: torch 2.17.0.dev20261204+cu132 was observed, but the check was tested with torch 2.14.
+```
 
 ### How MemSage points to the problem
 
