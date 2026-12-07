@@ -19,7 +19,7 @@ needs them for training. With top-k logprobs on (`--rollout-top-logprobs-num 128
 carries 128 candidates, and before PR #3716 the server forwarded all of it to the agent even when the
 agent's request did not set `logprobs`. A 16,384-token reply was 178.7 MiB. A LiteLLM agent decodes,
 validates and logs it in several copies: its peak RSS grew by 4,068 to 4,109 MiB and its event loop
-was blocked for 17 to 21 s, against 10 MiB and 0.1 s with the fix.
+was blocked for 17.1 to 21.5 s, against 10 MiB and 0.1 s with the fix.
 
 ### Root cause
 
