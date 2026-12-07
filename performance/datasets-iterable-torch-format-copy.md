@@ -146,6 +146,18 @@ preflight: no findings
   Model bound automatically: Sequential and SGD (custom loop).
 ```
 
+### memsage perf report: rerun on main, 2026-12-06
+
+`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; perf stops it at its default limit. The same `dataloader` verdict, at 41% of step time; the GPU queue was not judged on this run. The control was not run on this build. Key lines:
+
+```text
+Likely bottleneck: waiting for data (step thread CPU-busy), 41% of step time. The GPU queue was not judged (too_few_steps).
+170 steps of the optimizer source, 100 eligible over 101.7 s; stopped: 100 eligible steps over at least 60 s
+Step time: 0.918–1.05 s median (p90 1.05–1.31 s) over 100 judged steps, without MemSage's own timed work (0.3% of step time); DataLoader wait 41%, CUDA sync and copy 58%, CUDA memory calls 0%, other 1%; GPU busy unavailable (other_process)
+1. Each step waits 41% of its time for DataLoader 0 (no workers); GPU busy unavailable (other_process) during these steps' time range. At most 41% shorter steps. While the step waited, the step thread was running or ready to run 100% of the time. Change to try: use worker processes (num_workers > 0) (it has no workers).
+cuda:0: no GPU-queue finding (too_few_steps).
+```
+
 ### How MemSage points to the problem
 
 The report says that more than a third of each step is the training thread fetching the next batch,
