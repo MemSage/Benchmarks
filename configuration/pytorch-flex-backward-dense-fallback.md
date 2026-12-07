@@ -8,7 +8,7 @@
 |---|---|
 | Category | Configuration (a requested setting silently not applied) |
 | Application | PyTorch 2.14.1 (cu130), triton 3.8.0 |
-| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0 and 2.14.1; nothing on the issue says so yet, and no new report has been filed |
+| Upstream report | [pytorch/pytorch#177869](https://github.com/pytorch/pytorch/issues/177869), closed 2026-03-27 by PR #178357, which makes another call form traceable. The reporter's form still falls back on 2.12.0, 2.14.1, 2.15.0 (the newest release) and the 2026-12-04 nightly; nothing on the issue says so yet, and no new report has been filed |
 | Fix / control | No fix for the reporter's call form. The control is the call form that [pytorch PR #178357](https://github.com/pytorch/pytorch/pull/178357) (`0cd7fb61`, 2026-03-26, in v2.12.0 and v2.13.0) made traceable, on the same torch: a different call, not a fixed PyTorch |
 | MemSage status | Reported (one bug launch; the control was not run on that build) |
 
@@ -18,7 +18,7 @@ A ring-attention style model calls the FlexAttention backward operator directly 
 `torch.compile`. The call graph-breaks, and the operator runs its unfused Python kernel
 `sdpa_dense_backward`, which materializes the full float32 score matrix. Nothing fails and no
 warning is printed: the loss is the same as with the fused kernel. Each attention backward needs
-1552.4 MiB above its inputs, against 16.2 MiB for the traceable call form (3 of 3 runs each, twice).
+1552.4 MiB above its inputs, against 16.25 MiB for the traceable call form (3 of 3 runs each, twice).
 At the reporter's shape, `(1, 24, 8192, 8192)`, the score matrix alone is about 6.4 GB, and longer
 sequences run out of memory.
 
@@ -29,8 +29,8 @@ Dynamo cannot turn the `fw_graph` / `joint_graph` produced by `create_fw_bw_grap
 handle argument for FlexAttentionBackward HOP"), and the operator falls back to its
 `CompositeExplicitAutograd` kernel, `sdpa_dense_backward`. PR #178357 makes one call form traceable
 (`fw_graph=score_mod`, `joint_graph=None`, `grad_logsumexp=None`). The reporter's form, with a
-precomputed `joint_graph`, still falls back on torch 2.12.0 and 2.14.1, so the silent dense
-fallback depends on the call form, not on the torch version.
+precomputed `joint_graph`, still falls back on torch 2.12.0, 2.14.1, 2.15.0 and the 2026-12-04
+nightly, so the silent dense fallback depends on the call form, not on the torch version.
 
 ```python
 # bug: the reporter's form
@@ -68,7 +68,23 @@ FlexAttentionBackward one in parentheses:
 | Form | Graph breaks (FlexAttentionBackward) | Dense backward calls | Peak per attention backward | Step time (steps 2-3) |
 |---|---|---|---|---|
 | reporter's (bug) | 10 (1) | 16 of 16 | 1552.4 MiB | 14.6-15.9 ms |
-| PR #178357's (control) | 0 | 0 | 16.2 MiB | 4.4-5.2 ms |
+| PR #178357's (control) | 0 | 0 | 16.25 MiB | 4.4-5.2 ms |
+
+On the newest PyTorch release (2.15.0) and a nightly, with 2.14.1 again as a reference, one run of each
+form on 2026-12-06, the same workload without MemSage, on CPython 3.12.8 for every row (the case's
+runs in the table above used CPython 3.14.4):
+
+| torch | Form | Graph breaks (FlexAttentionBackward) | Dense backward calls | Peak per attention backward | Loss at step 8 |
+|---|---|---|---|---|---|
+| 2.14.1+cu130 | reporter's | 10 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
+| 2.14.1+cu130 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
+| 2.15.0+cu132 (newest release) | reporter's | 9 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
+| 2.15.0+cu132 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
+| 2.17.0.dev20261204+cu132 (nightly, `c9373e99f2`) | reporter's | 8 (1) | 16 of 16 | 1552.4 MiB | 4.8691 |
+| 2.17.0.dev20261204+cu132 | PR #178357's | 0 | 0 | 16.25 MiB | 4.8691 |
+
+The total graph-break count falls from release to release, but the FlexAttentionBackward break and
+the dense fallback remain.
 
 ## Part 2: MemSage report
 
