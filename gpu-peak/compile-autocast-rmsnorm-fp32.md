@@ -203,8 +203,8 @@ Key lines:
   `torch.autocast(enabled=False)` around the operator.
 - `out (512.0 MiB) scenario.py:51 in run, deleted at line 54`: the case's own loop keeps the model
   output through backward. The model ends with the norm, so `out` is the norm's float32 output
-  (8 × 4096 × 4096 × 4 B = 512 MiB), most likely the same buffer as the autocast finding above: the
-  two warnings name one 512 MiB tensor from two sides, and their savings do not add up.
+  (8 × 4096 × 4096 × 4 B = 512 MiB). Both warnings give 512.0 MiB, so they most likely describe
+  the same buffer from two sides; the check does not say so, and their savings should not be added.
 
 Under `preflight`, the workload's own "same memory after every step" check fails by 512 B (step 1
 against the later steps), a mismatch separate from the 512.0 MiB finding. Earlier runs traced this
