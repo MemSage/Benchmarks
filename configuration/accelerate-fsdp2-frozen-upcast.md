@@ -75,7 +75,8 @@ the frozen base as 1,073,741,824 B of bfloat16, which matches the declaration. I
 The model's LoRA adapters are plain modules, not PEFT layers, so E8 judges base-weight precision only
 and does not check the LoRA layout; its message says so.
 
-The control's report has two findings about other issues:
+Besides the informational `[info]` line on cuBLAS memory, which both arms print, the control's report
+has two findings about other issues:
 - a warning about FSDP2's unshard copies at world size 1 (PyTorch #201858, below). Only the control
   gets it: the check flags same-dtype unshard copies, and only the control's bf16 base gives one (the
   bug's unshard copy is a cast from fp32);
