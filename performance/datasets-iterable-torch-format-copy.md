@@ -137,6 +137,15 @@ Key lines:
   (`workload.py:179`); "Python outside training ... nothing at 1%", since the slow path is inside
   `DataLoader.__next__`.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight --torch --seconds 600` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06; 40 steps. No finding, and nothing about the step-time bug, which is not this mode's target. Its capture does show a large host peak at setup that no check reports: `datasets`' fingerprinting (`generate_fingerprint`) dill-pickles the whole in-memory table, a 3.5 GiB block and four 1.76 GiB blocks. Without MemSage, `Dataset.from_dict` on 1.76 GB of data peaks at 14,283 MiB RSS with fingerprinting, against 5,443 MiB with a random fingerprint (+8,840 MiB, +5.6 s). Key lines:
+
+```text
+preflight: no findings
+  Model bound automatically: Sequential and SGD (custom loop).
+```
+
 ### How MemSage points to the problem
 
 The report says that more than a third of each step is the training thread fetching the next batch,

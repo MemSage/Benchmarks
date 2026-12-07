@@ -270,6 +270,31 @@ Key lines:
 - Peak contributors #1-#3 give the same three blocks with their stacks and the label `[transient
   unbounded materialization]` (input-proportional).
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+Plain `memsage preflight` over a job of the three bug post-runs (16, 64 and 256 MiB), one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. The headline is now `DELAYED FREE`. `populate_context_post_run` keeps the first parse of the trajectory, the 256 MiB `raw_output` included, while `convert_and_save_trajectory` reads and parses the same file again. Without MemSage, `del mini_trajectory` before the conversion lowers the 256 MiB post-run's peak growth from 798 to 542 MiB, with the same ATIF. Harbor's main branch still has this code. The `POTENTIAL PEAK` lines above did not print this time; the tracked peak is the same (798.5 MiB), and the peak contributors still list both sites. Key lines:
+
+```text
+DELAYED FREE
+  Delayed free at mini_swe_agent.py:681 (MiniSweAgent.populate_context_post_run):
+  `mini_trajectory['messages'][3]['extra']['raw_output']` holds a 256.0 MiB str (allocated at decoder.py:354 in
+  raw_decode), 32% of the 798.2 MiB big-block peak; MiniSweAgent.populate_context_post_run does not read it after line
+  666 but keeps it until MiniSweAgent.populate_context_post_run returns (pid 1270564)
+[...]
+=== MemSage peak-memory contributors ===
+(who was present at the highest RSS observed - co-residency,
+ not confirmed waste; see each entry's note for what, if
+ anything, was actually observed about its access)
+peak RSS observed: 816 MiB
+every entry: access coverage incomplete: big blocks are not managed, so their accesses are not probed
+#1 allocated at <frozen codecs>:322 in decode <- pathlib.py:1028 in read_text <- mini_swe_agent.py:447 in convert_and_save_trajectory  (str, 271.1 MiB, freed)
+   [transient unbounded materialization] 3 occurrences, sizes 17-271 MiB vary across occurrences (input-proportional); 3 allocations totalling 356 MiB within 1.1s, median lifetime 0.1s
+   suggestion: this site materializes its data in one shot; if the data can be processed in chunks (pagination / streaming), up to 356 MiB of peak can be avoided
+#2 allocated at decoder.py:354 in raw_decode <- decoder.py:338 in decode <- __init__.py:346 in loads  (str, 256.0 MiB, freed)
+   [transient unbounded materialization] 6 occurrences, sizes 16-256 MiB vary across occurrences (input-proportional); 6 allocations totalling 672 MiB within 1.3s, median lifetime 0.2s
+   suggestion: this site materializes its data in one shot; if the data can be processed in chunks (pagination / streaming), up to 672 MiB of peak can be avoided
+```
+
 ### How MemSage points to the problem
 
 The first lines of the preflight report name Harbor's own post-run code, `convert_and_save_trajectory` reading the trajectory file at `mini_swe_agent.py:447`, and `json.loads`, as most of the peak, and say that these allocations track the input. A user who opens that line sees the whole trajectory file being read and parsed (twice, by the six parse allocations for three files), so the question becomes why the trajectory is hundreds of MB. Looking in the file shows the untruncated `raw_output` fields, which leads to the fix: not writing them (PR #4102) or not loading the whole file. The report does not say that the input is large because mini-swe-agent keeps `raw_output`; that cause is in the file, not in the code MemSage observes.

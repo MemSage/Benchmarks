@@ -97,6 +97,10 @@ Key lines:
 
 Not run for this case.
 
+### memsage preflight report: rerun on main, 2026-12-06
+
+`memsage preflight` on the bug, one run, with MemSage built from memsage-core `main` at `549bcb17a` and run on 2026-12-06. **The bug did not reproduce:** on CPython 3.14.10 each interpreter got its own type object, so nothing was shared, and there was no finding. The case pins CPython 3.14.4.
+
 ### How MemSage points to the problem
 
 The warning names the type, the interpreter that created it and a second interpreter using it, and
