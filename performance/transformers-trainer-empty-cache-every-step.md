@@ -145,7 +145,7 @@ Key lines:
 
 ### memsage perf report: rerun on main, 2026-12-06
 
-`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; the job's 240 steps end the run. The same `allocator` verdict naming `transformers/trainer.py:3241`, at 31% of step time. The report's first line says this process had GPU work queued for most of the step, so it shows no bottleneck there; the verdict is listed under it. The control was not run on this build. Key lines:
+`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; the job's 240 steps end the run. The headline changed: it is now "No bottleneck shown", because this process had GPU work queued for a median 92% of the step. The CUDA memory calls, 31% of step time, naming `transformers/trainer.py:3241`, are still measured and listed under it as item 1, but this build no longer calls them the bottleneck. The control was not run on this build. Key lines:
 
 ```text
 No bottleneck shown: CUDA memory calls, 31% of step time, was measured, but in the pace window this process had GPU work queued for a median 92% of the step on cuda:0, so shortening it may not shorten the step.

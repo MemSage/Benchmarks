@@ -10,7 +10,7 @@
 | Application | PEFT v0.18.0 (`method_comparison/MetaMathQA/run.py`) with transformers 4.57.1, accelerate 1.11.0, torch 2.9.1+cu128 |
 | Upstream report | [huggingface/peft#2894](https://github.com/huggingface/peft/pull/2894), "ENH: Improve MetaMath training script runtime", merged 2025-11-13 as `90d3fc05`, first released in v0.19.0 |
 | Fix / control | v0.18.0's `run.py` with PR #2894's diff applied: no `gc.collect()`, `empty_cache()` every 10th step only |
-| MemSage status | Reported |
+| MemSage status | Detected |
 
 ### Summary
 
@@ -77,7 +77,9 @@ Without MemSage, 2026-11-29, iterations 11-250:
 
 ### Verdict
 
-**Reported.** On the one bug launch, `memsage perf` gives an `allocator` performance verdict: 8% of each
+**Detected.** On memsage-core main `089e4370` (2026-12-06), with the workload at 1,000 steps, `memsage perf` on the bug arm finds that 8% of each step is in CUDA memory calls and names `run.py:302`, the per-step `torch.cuda.empty_cache()`. That finding is item 1 under a pace headline (the GPU waits for the host, no queued GPU work for a median 75% of the step), with the memory calls as "also measured". The fixed arm, judged over 963 steps and 51.3 s, has neither: its headline is "Bottleneck: not known". One launch per arm. At 250 steps the fixed arm spanned only about 12 s, under perf's 30 s minimum, and was not judged; 1,000 steps let it be judged. These are memsage perf (step time) findings, not memory findings. It still does not name `gc.collect()`, the larger cost.
+
+Earlier, at 250 steps (2026-11-29): On the one bug launch, `memsage perf` gives an `allocator` performance verdict: 8% of each
 step is in CUDA memory calls, and it names `run.py:302`, the per-step `torch.cuda.empty_cache()`. Its
 headline is a pace finding: the GPU had no queued work for a median 77% of the step. These are memsage
 perf (step time) findings, not memory findings. It does not name `gc.collect()`, the larger cost.
@@ -166,6 +168,27 @@ Likely bottleneck: CUDA memory calls, 7% of step time. The GPU queue was not jud
 Step time: 197–229 ms median (p90 262–328 ms) over 213 judged steps, without MemSage's own timed work (0.5% of step time); DataLoader wait 0%, CUDA sync and copy 0.3%, CUDA memory calls 7%, other 93%; GPU busy 25% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 1. Each step spends 7% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 15,535 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
 cuda:0: no GPU-queue finding (too_few_steps).
+```
+
+### memsage perf report: both arms on main, 2026-12-06
+
+MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q --steps 2000`, one launch per arm, with the job at 1,000 steps (raised from 250 so that the fixed arm, about 50 ms a step under MemSage, spans perf's 30 s minimum); the job ends the run. Without MemSage on the same day: median iteration 155.22 ms against 43.84 ms (3.54x). Key lines:
+
+Bug:
+
+```text
+Bottleneck: the GPU waits for the host; in the pace window this process had no queued GPU work for a median 75% of the step on cuda:0, with the step thread mostly in code outside operators. Also measured: CUDA memory calls, 8% of step time. (MemSage's own cost may be part of it; see the warnings.)
+1,000 steps of the optimizer source, 963 eligible over 161.4 s
+Step time: 164–197 ms median (p90 164–197 ms) over 963 judged steps, without MemSage's own timed work (0.5% of step time); DataLoader wait 0%, CUDA sync and copy 2%, CUDA memory calls 8%, other 90%; GPU busy 28% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step spends 8% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 70,498 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+```
+
+Fixed:
+
+```text
+Bottleneck: not known (no host cause reached its threshold, and in the pace window this process had GPU work queued for a median 77% of the step on cuda:0). (MemSage's own cost may be part of it; see the warnings.)
+1,000 steps of the optimizer source, 963 eligible over 51.3 s
+Step time: 49.2–57.3 ms median (p90 65.5–81.9 ms) over 963 judged steps, without MemSage's own timed work (1% of step time); DataLoader wait 0%, CUDA sync and copy 7%, CUDA memory calls 4%, other 90%; GPU busy 78% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 ```
 
 ### How MemSage points to the problem
