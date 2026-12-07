@@ -76,7 +76,7 @@ process also peaked at 14.4 GiB resident, as its shuffle buffer holds Python obj
 
 ### Verdict
 
-**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `dataloader` verdict (DataLoader wait 37-43%, no workers) in all 4 bug launches that ran, and no step-time verdict in all 5 fixed launches that ran (3-4%). These are memsage perf (step time) findings, not memory findings. Its advice, worker processes, is not the upstream fix, which is in datasets.
+**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `dataloader` verdict (DataLoader wait 37-43%, no workers) in all 4 bug launches that ran, and no `dataloader` verdict in all 5 fixed launches that ran (DataLoader wait 3-4%; their headline is "Bottleneck: GPU work"). The runs shared the GPU with other jobs: in the first, another job held 19.4 GiB and three launches ran out of memory before training. These are memsage perf (step time) findings, not memory findings. Its advice, worker processes, is not the upstream fix, which is in datasets.
 
 Earlier (2026-11-29): On the one bug launch, `memsage perf` gives a `dataloader` performance verdict: each step
 waits 37% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
@@ -162,7 +162,7 @@ cuda:0: no GPU-queue finding (too_few_steps).
 
 ### memsage perf report: both arms on main, 2026-12-06
 
-MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, two runs of 3 launches per arm; perf stops each launch at its default limit (100 judged steps each). Bug: `dataloader` in the 4 launches that ran (43%, 37%, 38%, 37%). Fixed: no verdict in the 5 that ran (3-4%). The other three launches never reached training: in the first run another job held 19.4 GiB of the GPU and they ran out of memory; in the second, one launch's timeout ran out while it waited for the shared GPU lock. Key lines of launch #0 of each arm, second run:
+MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, two runs of 3 launches per arm; perf stops each launch at its default limit (100 judged steps each). Bug: `dataloader` in the 4 launches that ran (43%, 37%, 38%, 37%). Fixed: no `dataloader` verdict in the 5 that ran (DataLoader wait 3-4%); their headline is "Bottleneck: GPU work", with no host cause. The other three launches never reached training: in the first run another job held 19.4 GiB of the GPU and they ran out of memory; in the second, one launch's timeout ran out while it waited for the shared GPU lock. Key lines of launch #0 of each arm, second run:
 
 Bug:
 

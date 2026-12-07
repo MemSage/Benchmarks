@@ -72,7 +72,7 @@ CPU probe of the collator (16 x 128 tokens) gave 76 / 191 / 412 ms for the bug a
 
 ### Verdict
 
-**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `dataloader` verdict (DataLoader wait 86%, no workers, step thread CPU-busy) in 3 of 3 bug launches, and no step-time verdict in 3 of 3 fixed launches (DataLoader wait 4-5%). These are memsage perf (step time) findings, not memory findings. Its advice, worker processes, is not the upstream fix, which is in the tokenizer's lookup.
+**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `dataloader` verdict (DataLoader wait 86%, no workers, step thread CPU-busy) in 3 of 3 bug launches, and no `dataloader` verdict in 3 of 3 fixed launches (their DataLoader wait 4-5%; their headline is "Bottleneck: GPU work"). These are memsage perf (step time) findings, not memory findings. Its advice, worker processes, is not the upstream fix, which is in the tokenizer's lookup.
 
 Earlier (2026-11-29): On the one bug launch, `memsage perf` gives a `dataloader` performance verdict: each step
 waits 87% of its time for the DataLoader, which has no workers, with the step thread busy on the CPU
@@ -148,7 +148,7 @@ cuda:0: in the pace window (steps 5-36), in 12 of 12 instrumented steps this pro
 
 ### memsage perf report: both arms on main, 2026-12-06
 
-MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, 3 launches per arm; perf stops each launch at its default limit. Bug: `dataloader` in 3 of 3 (86%, 126 steps judged each). Fixed: no verdict in 3 of 3 (522-669 steps judged). Key lines of launch #0 of each arm:
+MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, 3 launches per arm; perf stops each launch at its default limit. Bug: `dataloader` in 3 of 3 (86%, 126 steps judged each). Fixed: no `dataloader` verdict in 3 of 3 (522-669 steps judged); the headline is "Bottleneck: GPU work". Key lines of launch #0 of each arm:
 
 Bug:
 

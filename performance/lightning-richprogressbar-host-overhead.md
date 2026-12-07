@@ -68,7 +68,7 @@ refresh thread. Terminal output for 7,680 batches: 1.67 MB (bug) against 105-115
 
 ### Verdict
 
-**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `python_host` verdict in `rich`, at `RichProgressBar.on_train_batch_end` (`rich_progress.py:539`), in 3 of 3 bug launches, and no step-time verdict in 3 of 3 fixed launches. These are memsage perf (step time) findings, not memory findings.
+**Detected.** On memsage-core main `089e4370` (2026-12-06), `memsage perf` gives the `python_host` verdict in `rich`, at `RichProgressBar.on_train_batch_end` (`rich_progress.py:539`), in 3 of 3 bug launches, and no `python_host` verdict in 3 of 3 fixed launches. The pace headline does not separate the arms: fixed launch #0, like the bug, says the GPU waits for the host (no queued GPU work for a median 92% of the step, against 93% on the bug), but names no code. Bug launch #0 shared the GPU with another process (`GPU busy unavailable (other_process)`). These are memsage perf (step time) findings, not memory findings.
 
 Earlier (2026-11-23): `memsage perf` gives a `python_host` performance verdict on the bug arm: about a third of
 step time is spent in `rich`, in the callback `RichProgressBar.on_train_batch_end`, while the GPU has no
@@ -149,7 +149,7 @@ cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this pro
 
 ### memsage perf report: both arms on main, 2026-12-06
 
-MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, 3 launches per arm, stdout on a pseudo-terminal; perf stops each launch at its default limit (100 eligible steps spanning at least 60 s). Bug: `python_host` in 3 of 3 (33-34% of step time in `rich`). Fixed: no verdict in 3 of 3; launch #0 has a pace finding (no queued GPU work 92%), which names no code, and #1 and #2 have none. Key lines of launch #0 of each arm:
+MemSage built from memsage-core `main` at `089e4370` (it includes memsage-core#1146, which keeps perf's step source when the capture manifest is trimmed), run on 2026-12-06 on torch 2.9.1+cu128. `memsage perf -q`, 3 launches per arm, stdout on a pseudo-terminal; perf stops each launch at its default limit (100 eligible steps spanning at least 60 s). Bug: `python_host` in 3 of 3 (33-34% of step time in `rich`). Fixed: no `python_host` verdict in 3 of 3; launch #0's headline is still the pace finding (the GPU waits for the host, no queued GPU work 92%), which names no code, and #1 and #2 have no finding. Key lines of launch #0 of each arm:
 
 Bug:
 

@@ -77,7 +77,7 @@ Without MemSage, 2026-11-29, iterations 11-250:
 
 ### Verdict
 
-**Detected.** On memsage-core main `089e4370` (2026-12-06), with the workload at 1,000 steps, `memsage perf` gives the `allocator` verdict on the bug arm: 8% of each step is in CUDA memory calls, and it names `run.py:302`, the per-step `torch.cuda.empty_cache()`. The fixed arm, judged over 963 steps and 51.3 s, has no verdict. At 250 steps the fixed arm spanned only about 12 s, under perf's 30 s minimum, and was not judged; 1,000 steps let it be judged. These are memsage perf (step time) findings, not memory findings. It still does not name `gc.collect()`, the larger cost.
+**Detected.** On memsage-core main `089e4370` (2026-12-06), with the workload at 1,000 steps, `memsage perf` on the bug arm finds that 8% of each step is in CUDA memory calls and names `run.py:302`, the per-step `torch.cuda.empty_cache()`. That finding is item 1 under a pace headline (the GPU waits for the host, no queued GPU work for a median 75% of the step), with the memory calls as "also measured". The fixed arm, judged over 963 steps and 51.3 s, has neither: its headline is "Bottleneck: not known". One launch per arm. At 250 steps the fixed arm spanned only about 12 s, under perf's 30 s minimum, and was not judged; 1,000 steps let it be judged. These are memsage perf (step time) findings, not memory findings. It still does not name `gc.collect()`, the larger cost.
 
 Earlier, at 250 steps (2026-11-29): On the one bug launch, `memsage perf` gives an `allocator` performance verdict: 8% of each
 step is in CUDA memory calls, and it names `run.py:302`, the per-step `torch.cuda.empty_cache()`. Its
