@@ -133,6 +133,18 @@ Key lines:
   work, not GPU work.
 - "Python outside training": 34% in `rich` under `RichProgressBar.on_train_batch_end`, the same site.
 
+### memsage perf report: rerun on main, 2026-12-06
+
+`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; stdout on a pseudo-terminal, perf stops it at its default limit. The same `python_host` verdict, at 30% of step time in `RichProgressBar.on_train_batch_end`. The control was not run on this build. Key lines:
+
+```text
+Bottleneck: Python code on the host, 30% of step time; in the pace window this process had no queued GPU work for a median 93% of the step on cuda:0. (MemSage's own cost may be part of it; see the warnings.)
+380 steps of the optimizer source, 309 eligible over 60.1 s; stopped: 100 eligible steps over at least 60 s
+Step time: 164–197 ms median (p90 197–229 ms) over 309 judged steps, without MemSage's own timed work (4% of step time); DataLoader wait 4%, CUDA sync and copy 1%, CUDA memory calls 0%, other 95%; GPU busy 2% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. About 30% (29%–32%) of step time is spent in rich, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539); in the pace window, 100% of the samples taken in this code (743) saw no queued work of this process on cuda:0.
+cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 93%, sampled).
+```
+
 ### How MemSage points to the problem
 
 The verdict names the library (`rich`), the Lightning callback and its line

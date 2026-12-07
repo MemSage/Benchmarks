@@ -143,6 +143,18 @@ Key lines:
 - "no queued work median 8% (step thread in memory calls 33% ...)": the GPU stays busy, so the cost
   shows as `cudaFree` waiting, not as GPU idle time.
 
+### memsage perf report: rerun on main, 2026-12-06
+
+`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; the job's 240 steps end the run. The same `allocator` verdict naming `transformers/trainer.py:3241`, at 31% of step time. The report's first line says this process had GPU work queued for most of the step, so it shows no bottleneck there; the verdict is listed under it. The control was not run on this build. Key lines:
+
+```text
+No bottleneck shown: CUDA memory calls, 31% of step time, was measured, but in the pace window this process had GPU work queued for a median 92% of the step on cuda:0, so shortening it may not shorten the step.
+240 steps of the optimizer source, 203 eligible over 49.4 s
+Step time: 229–262 ms median (p90 229–262 ms) over 203 judged steps, without MemSage's own timed work (0.4% of step time); DataLoader wait 0.1%, CUDA sync and copy 47%, CUDA memory calls 31%, other 22%; GPU busy 98% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step spends 31% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 761 segments; transformers/trainer.py:3241 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+cuda:0: no GPU-queue finding (no_finding).
+```
+
 ### How MemSage points to the problem
 
 The report says that about 30% of each step is spent in CUDA memory calls and names the line, `transformers/trainer.py:3241`, that calls `torch.cuda.empty_cache()` every step, with "remove that call" as the change to try. Opening that line shows the unconditional call in `Trainer.training_step`, and removing it is exactly the upstream fix (PR #31530). On transformers versions that have it, the opt-in `torch_empty_cache_steps` keeps the call only when wanted. The report does not show the size of the gain: the 30% includes `cudaFree`'s wait for queued GPU work, which the step otherwise spends at its next synchronization, so removing the call shortened the median step from 244.29 to 224.03 ms (8.3%, Part 1), not by 30%.

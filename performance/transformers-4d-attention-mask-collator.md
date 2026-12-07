@@ -136,6 +136,18 @@ Key lines:
 - "of the samples with no queued work, the step thread was observed ... in the DataLoader 100%": the GPU
   idles while the collator runs.
 
+### memsage perf report: rerun on main, 2026-12-06
+
+`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; perf stops it at its default limit. The same `dataloader` verdict, at 82% of step time, with no queued GPU work of this process for a median 83% of the step. The control was not run on this build. Key lines:
+
+```text
+Bottleneck: waiting for data (step thread CPU-busy), 82% of step time; in the pace window this process had no queued GPU work for a median 83% of the step on cuda:0.
+170 steps of the optimizer source, 100 eligible over 62.1 s; stopped: 100 eligible steps over at least 60 s
+Step time: 524–655 ms median (p90 524–655 ms) over 100 judged steps, without MemSage's own timed work (0.2% of step time); DataLoader wait 82%, CUDA sync and copy 15%, CUDA memory calls 0%, other 2%; GPU busy 18% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step waits 82% of its time for DataLoader 1 (no workers); GPU busy 18% (mean of 62 samples) (a graphics process, such as a display server, also used the device; its rendering is in this share) during these steps' time range. At most 82% shorter steps. While the step waited, the step thread was running or ready to run 100% of the time. Change to try: use worker processes (num_workers > 0) (it has no workers).
+cuda:0: in the pace window (steps 5-36), in 14 of 14 instrumented steps this process had no queued work on its streams for at least 20% of the step (median 83%, sampled).
+```
+
 ### How MemSage points to the problem
 
 The report says that 82% of every step is spent waiting for the DataLoader, which has no workers, and that the GPU had no queued work for most of the step. Because a no-worker loader runs `collate_fn` inside its `__next__`, this points the user at the collator Trainer chose. Timing or profiling that collator shows `pad()` rebuilding the `(1, 1024, 1024)` masks through Python lists, which is what the upstream fix removes. The report does not name the code inside `collate_fn`, and its own advice, worker processes, would only move that work elsewhere.

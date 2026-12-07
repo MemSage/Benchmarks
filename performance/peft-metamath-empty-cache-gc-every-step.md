@@ -156,6 +156,18 @@ preflight: WARN
       Checked over 130 steps (8 min 57 s).
 ```
 
+### memsage perf report: rerun on main, 2026-12-06
+
+`memsage perf` on the bug, one run, with MemSage built from memsage-core `main` at `9c3c953b3` (CUDA 12.8 toolkit) and run on 2026-12-06 on torch 2.9.1+cu128; the job's 250 steps end the run. The same `allocator` verdict naming `run.py:302`'s `empty_cache()`, at 7% of step time; the GPU queue was not judged on this run. `gc.collect()` is still not named: 76% of the Python sampler's weight could not be attributed (a share in the report's JSON output that its text does not print). The control was not run on this build. Key lines:
+
+```text
+Likely bottleneck: CUDA memory calls, 7% of step time. The GPU queue was not judged (too_few_steps).
+250 steps of the optimizer source, 213 eligible over 50.9 s
+Step time: 197–229 ms median (p90 262–328 ms) over 213 judged steps, without MemSage's own timed work (0.5% of step time); DataLoader wait 0%, CUDA sync and copy 0.3%, CUDA memory calls 7%, other 93%; GPU busy 25% (a graphics process, such as a display server, also used the device; its rendering is in this share)
+1. Each step spends 7% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 15,535 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+cuda:0: no GPU-queue finding (too_few_steps).
+```
+
 ### How MemSage points to the problem
 
 The verdict sends the user to the line, `run.py:302`, that empties the CUDA cache every step, and the
