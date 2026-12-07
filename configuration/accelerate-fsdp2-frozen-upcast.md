@@ -69,9 +69,11 @@ are identical (3.019 → 1.192).
 **Detected.** Under `memsage preflight --torch`, with a contract that declares the base's load dtype
 (`"base_dtype": "bfloat16"`), the LoRA check (E8, "LoRA setup and trainability") warns on the bug
 that the frozen base Linear weights are 2.0 GiB of float32 on `cuda:0` where bfloat16 was declared.
-On the fixed control, run on the same MemSage build, E8 has no finding: it measured the 1 GiB bf16
-base. The control's report carries one unrelated warning, about FSDP2's unshard copies at world size 1
-(below).
+On the fixed control, run on the same MemSage build, E8 has no finding: its census of the base found
+1,090,519,040 B (the 1 GiB bf16 base plus the fp32 adapters, which it counts as base), with the same
+incomplete coverage as on the bug. The control's report has two findings that are not this bug: a
+warning about FSDP2's unshard copies at world size 1 (below), and the same 37.1 KiB potential leak in
+PyTorch's `_op_schema.py` as the bug's report.
 
 ### How it was run
 
@@ -155,7 +157,8 @@ Key lines:
 - Fixed: no E8 line. In `--json` its census measured 1,090,519,040 B of base (the 1 GiB bf16 base plus
   the fp32 adapters, which it counts as base) and made no finding.
 - Both: `Not checked: LoRA setup — ...`: E8 could not read this synthetic model's LoRA layout, so its
-  coverage is partial on both arms; the base-precision comparison ran on both.
+  coverage is incomplete on both arms (`partial` on the bug, `inconclusive` on the control); the
+  base-precision comparison ran on both.
 - Fixed: `[warn] FSDP2 parameters held twice by an unshard copy` is not this bug. At world size 1
   FSDP2 copies every shard at each unshard, although the shard is the whole parameter (PyTorch issue
   #201858). The check counts copies of the same dtype: the fixed arm's bf16 base is copied into bf16,

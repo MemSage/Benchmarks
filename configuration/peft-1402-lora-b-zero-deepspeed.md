@@ -35,8 +35,9 @@ module.
   checkpointing in both towers, the input-requires-grad hook only on the text embeddings; 60 steps,
   lr 0.01, DeepSpeed ZeRO-2 at world size 1.
 - Control: the same hook also on the vision tower's `patch_embed`.
-- Deviations from the report: a stand-in model (no IDEFICS weights, no `Trainer`), current versions
-  instead of the 2024 ones (torch 2.0.1, PEFT 0.7.1, DeepSpeed 0.12.4), CPU. The same loss of vision
+- Deviations from the report: a stand-in model (no IDEFICS weights, no `Trainer`); torch 2.13.0,
+  PEFT 0.21.0 and DeepSpeed 0.20.0 instead of the report's torch 2.0.1, PEFT 0.7.1 and DeepSpeed
+  0.12.4; CPU. The same loss of vision
   gradients also happens with plain AdamW, without DeepSpeed.
 - Environment: CPU only, CPython 3.14, torch 2.13.0+cpu.
 
@@ -65,8 +66,8 @@ measured coverage. On an earlier MemSage build no check reported the bug.
 
 ### How it was run
 
-`memsage preflight --torch --no-auto-bind --steps 60 --seconds 300` with a training-intent contract
-that declares all 16 LoRA parameters as expected to train in optimizer `main`; the workload binds the
+`memsage preflight --torch --no-auto-bind --steps 60 --seconds 300 --contract intent.json`, where the
+training-intent contract declares all 16 LoRA parameters as expected to train in optimizer `main`; the workload binds the
 PEFT model and DeepSpeed's optimizer; then `memsage report --json`. One launch per arm, seed 7,
 2026-12-06, on one MemSage build.
 
