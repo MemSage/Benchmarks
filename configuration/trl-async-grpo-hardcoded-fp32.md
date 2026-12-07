@@ -1,4 +1,4 @@
-# TRL: `AsyncGRPOTrainer` loads the model in float32 whatever dtype was asked for
+# TRL: `AsyncGRPOTrainer` drops a `torch_dtype` request and loads the model in float32
 
 [← configuration](README.md) · [All results](../README.md)
 
@@ -87,13 +87,15 @@ requested dtype, and in a full finetune every weight is trainable.
 
 ### How it was run
 
-`memsage preflight --torch --no-auto-bind --contract intent.json --steps 4` on the workload, which
+`memsage preflight --torch --no-auto-bind --contract intent.json --steps 4 --seconds 480` on the workload, which
 binds the trainer's model and optimizer itself. The contract is the case's E8 intent (training, no
-adapters, base not quantized); it declares no dtype. One launch of the bug, 2026-12-06.
+adapters, base not quantized); it declares no dtype. One launch of the bug, 2026-12-06, through the
+case's own harness; its frozen pass criteria predate this finding's code, so the harness itself still
+scores the launch as not detected.
 
 | | |
 |---|---|
-| MemSage | 2026-12-06 build of memsage-core `main` |
+| MemSage | built from memsage-core `main` at `ae7ecf5c3` (2026-12-06), which includes PR #1348, GPU analysis built in |
 | Python | CPython 3.12.15 |
 | PyTorch | 2.11.0+cu130 |
 | Libraries | TRL 1.10.0, transformers 5.15.0, accelerate 1.15.0 |
