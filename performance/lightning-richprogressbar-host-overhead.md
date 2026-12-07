@@ -168,6 +168,10 @@ Bottleneck: the GPU waits for the host; in the pace window this process had no q
 Step time: 115–131 ms median (p90 131–164 ms) over 464 judged steps, without MemSage's own timed work (6% of step time); DataLoader wait 5%, CUDA sync and copy 2%, CUDA memory calls 0%, other 93%; GPU busy 2% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 ```
 
+Rerun once more, bug only, on `main` at `7d1c9638a` (2026-12-06, a later build than `089e4370`; same
+setup): the same `python_host` verdict, 32% (30%–33%) of step time in
+`RichProgressBar.on_train_batch_end`.
+
 ### How MemSage points to the problem
 
 The verdict names the library (`rich`), the Lightning callback and its line

@@ -191,6 +191,28 @@ Bottleneck: not known (no host cause reached its threshold, and in the pace wind
 Step time: 49.2–57.3 ms median (p90 65.5–81.9 ms) over 963 judged steps, without MemSage's own timed work (1% of step time); DataLoader wait 0%, CUDA sync and copy 7%, CUDA memory calls 4%, other 90%; GPU busy 78% (a graphics process, such as a display server, also used the device; its rendering is in this share)
 ```
 
+### memsage perf report: bug only, after a MemSage report fix, 2026-12-06
+
+One more `memsage perf` run of the bug, with the same 250-step workload, command and torch
+2.9.1+cu128 as the `9c3c953b3` rerun above, but with MemSage built from memsage-core `main` at
+`7d1c9638a` (CUDA 12.8 toolkit), a later build than the `089e4370` runs above. That build includes a
+report fix: before it, the "Python outside training" table printed only "nothing at 1% of step time
+or more" when no code reached 1%, and hid the unattributed share. It now prints that share, "78% in
+long native calls, caller unresolved": of what the Python sampler recorded outside training, 78% was
+in native calls whose Python caller it could not resolve. The report still does not name
+`gc.collect()`, the cost measured without MemSage. The `empty_cache()` finding at `run.py:302` is 8%
+of step time (7% in the `9c3c953b3` rerun); as in the `089e4370` runs, the GPU queue was judged, so
+the headline is the pace finding, with the memory calls as "also measured". The control was not run
+on this build. Key lines (paths shortened):
+
+```text
+Bottleneck: the GPU waits for the host; in the pace window this process had no queued GPU work for a median 77% of the step on cuda:0, with the step thread mostly in code outside operators. Also measured: CUDA memory calls, 8% of step time.
+250 steps of the optimizer source, 213 eligible over 37.8 s
+1. Each step spends 8% of its time in CUDA memory calls, cudaFree's wait for queued GPU work included; the caching allocator released 15,535 segments; run.py:302 calls torch.cuda.empty_cache() every step. Change to try: remove that torch.cuda.empty_cache() call (each call releases the cache the next step allocates again).
+Python outside training (sampled, 1,336 samples in 213 judged steps): no code named at 1% of step time or more.
+  78% in long native calls, caller unresolved
+```
+
 ### How MemSage points to the problem
 
 The verdict sends the user to the line, `run.py:302`, that empties the CUDA cache every step, and the
