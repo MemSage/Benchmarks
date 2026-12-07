@@ -10,7 +10,7 @@
 | Application | Hugging Face Accelerate `0cca1ddb` (1.13.0.dev0; its `fsdp_utils.py` is identical to 1.12.0's), torch 2.11.0+cu130 |
 | Upstream report | [huggingface/accelerate#3844](https://github.com/huggingface/accelerate/issues/3844) "FSDP2 with lora take more memory than FSDP" (2025-11-21) |
 | Fix / control | [huggingface/accelerate#3848](https://github.com/huggingface/accelerate/pull/3848) "Upcast FSDP2 parameters only if requires_grad" (merged as `d1c96ba9`); the control is that commit |
-| MemSage status | Detected |
+| MemSage status | Reported |
 
 ### Summary
 
@@ -66,13 +66,17 @@ are identical (3.019 → 1.192).
 
 ### Verdict
 
-**Detected.** Under `memsage preflight --torch`, with a contract that declares the base's load dtype
+**Reported.** Under `memsage preflight --torch`, with a contract that declares the base's load dtype
 (`"base_dtype": "bfloat16"`), the LoRA check (E8, "LoRA setup and trainability") warns on the bug
 that the frozen base Linear weights are 2.0 GiB of float32 on `cuda:0` where bfloat16 was declared.
-On the fixed control, run on the same MemSage build, E8 has no finding: its census of the base found
-1,090,519,040 B (the 1 GiB bf16 base plus the fp32 adapters, which it counts as base), with the same
-incomplete coverage as on the bug. The control's report has two findings that are not this bug: a
-warning about FSDP2's unshard copies at world size 1 (below), and the same 37.1 KiB potential leak in
+On the fixed control, run on the same MemSage build, E8 has no finding but gives no verdict either: its
+status is `skip` and its coverage `inconclusive`, from the same coverage gaps as on the bug. Its census
+of the base found 1,090,519,040 B (the 1 GiB bf16 base plus the fp32 adapters, which it counts as
+base). A control whose check gives no verdict does not show that MemSage tells the fix from the bug, so
+the case counts as Reported, not Detected. The control's report has two findings about other issues: a warning
+about FSDP2's unshard copies at world size 1 (PyTorch #201858, below), which only the control gets:
+the check flags same-dtype unshard copies, and only the control's bf16 base gives one (the bug's
+unshard copy is a cast from fp32), and the same 37.1 KiB potential leak in
 PyTorch's `_op_schema.py` as the bug's report.
 
 ### How it was run
