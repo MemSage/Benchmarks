@@ -219,8 +219,10 @@ Key lines:
 - Bug: `393.0 MiB of GPU memory stayed allocated across the peak of step 3 (7,311.2 MiB)`, made of
   196.5 MiB storages `held by item 0 of a list; allocated at scenario.py:86 in forward`. 196.5 MiB is
   one of the last stage's fp16 logits (1 × 2048 × 50,304 × 2 B), and 393.0 MiB is two of them: the
-  two pipe buffers that the last stage does not free.
-- Control: the same warning with 196.5 MiB, one logits tensor, across a 6,823.4 MiB peak. The last
+  two pipe buffers that the last stage does not free. The 7,311.2 MiB is the requested bytes
+  `preflight` tracks at that peak; the allocator's exact peak is 7,323.4 MiB.
+- Control: the same warning with 196.5 MiB, one logits tensor, across step 3's peak (6,823.4 MiB
+  requested; 6,832.0 MiB exact). The last
   stage keeps its forward output at GAS 1 too; there it is one tensor.
 - `Ranks sharing one GPU` in both arms: the case runs its two pipeline stages as two processes on one
   GPU (see Reproduction), so this warning is about the case's setup, not the bug.
