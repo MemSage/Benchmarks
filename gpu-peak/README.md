@@ -2,7 +2,7 @@
 
 Memory is higher than it should be at one point in a training step, without growing over time: extra copies, temporaries, or buffers kept longer than needed. MemSage measures the exact peak, the phase it falls in, and the allocation sites holding it.
 
-24 cases, each reproduced against its control and reported by MemSage. The control is the upstream fix where one exists, otherwise a workaround or another setting; each row names it. In 3 cases, marked in the last column, the control was not run under MemSage. Each file first analyses the problem, then gives MemSage's report.
+24 cases, each reproduced against its control and reported by MemSage. The control is the upstream fix where one exists, otherwise a workaround or another setting; each row names it. In 3 cases, marked in the last column, the control was not run under MemSage. One case, the DeepSpeed pipeline peak, is reported only in part: MemSage shows the whole peak difference but attributes only the kept logits, 210.0 of its 491.4 MiB. Each file first analyses the problem, then gives MemSage's report.
 
 [All results](../README.md)
 
