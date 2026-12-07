@@ -10,7 +10,7 @@
 | Application | Miles at `e2354610` (session server, v1 core) with sglang 0.5.21, LiteLLM 1.110.2, openai 3.57.0 |
 | Upstream report | No issue; the bug and fix are described in [radixark/miles#3716](https://github.com/radixark/miles/pull/3716), "Stop sending agents per-token logprobs they did not ask for" |
 | Fix / control | PR #3716, merged 2026-10-06 as `8b5ab5c2`; the bug state is its first parent `e2354610` |
-| MemSage status | Detected |
+| MemSage status | Detected (`preflight` over a job of three turns, as a potential leak; `memsage run` only attributes it) |
 
 ### Summary
 
