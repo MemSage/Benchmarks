@@ -176,7 +176,7 @@ setup): the same `python_host` verdict, 32% (30%–33%) of step time in
 
 From memsage-core `main` at `81de8423f` (2026-12-07), plain `memsage perf` measures the host side only: step time, DataLoader wait and the step thread's Python samples. A job that uses a GPU needs `memsage perf --torch` for the CUDA split, the GPU queue, the kernels and the Python host verdict. This case's launches now use `--torch`.
 
-`memsage perf --torch` on the bug, one run, with MemSage built from memsage-core `main` at `8603e0a90` (CUDA 12.8 toolkit), run on 2026-12-07 on torch 2.9.1+cu128. Stdout was on a pseudo-terminal, and perf stopped the run at its default limit after 77 s. It gave the same `python_host` verdict, at 32% of step time in `RichProgressBar.on_train_batch_end`. The control was not run on this build. Key lines:
+`memsage perf --torch` on the bug, one run, with MemSage built from memsage-core `main` at `8603e0a90` (CUDA 12.8 toolkit), run on 2026-12-07 on torch 2.9.1+cu128. Stdout was on a pseudo-terminal. perf stopped the run at its default limit, at least 100 eligible steps and at least 60 s of them, and the launch took 77 s. It gave the same `python_host` verdict, at 32% of step time in `RichProgressBar.on_train_batch_end`. The control was not run on this build. Key lines:
 
 ```text
 Bottleneck: Python code on the host, 32% of step time; in the pace window this process had no queued GPU work for a median 94% of the step on cuda:0.
@@ -185,10 +185,10 @@ Step time: 131–164 ms median (p90 164–197 ms) over 367 judged steps, without
 1. About 32% (30%–33%) of step time is spent in rich, in the callback RichProgressBar.on_train_batch_end (callbacks/progress/rich_progress.py:539); in the pace window, 100% of the samples taken in this code (298) saw no queued work of this process on cuda:0.
 ```
 
-The HTML report's CPU/GPU timeline is now drawn from two steps of the kernel window (404 and 405). Its lanes are the step thread's Python, the thread's state from its exact CUDA calls and DataLoader waits, every kernel CUPTI recorded, and an overlap row computed from exact times; a flame chart of the step thread's stacks over time sits below them. In step 404 (192 ms):
-- the callback ran for 57 ms;
-- 1,791 kernels, none longer than 1.5 µs, kept the GPU busy for 1.7 ms (0.9%);
-- only the step thread worked for 93.8% of the step, both worked for 0.9%, and the GPU never worked alone.
+The HTML report's CPU/GPU timeline is now drawn from two steps of the kernel window (404 and 405). Its lanes are the step thread's Python, the thread's state from its exact CUDA calls and DataLoader waits, every kernel CUPTI recorded, and an overlap row computed from exact times; a flame chart of the step thread's stacks over time sits below them. In step 404 (192 ms), from the timeline's data:
+- the step thread's stack samples put 57 ms in `rich` inside the callback, 60 ms in the callback in all;
+- 1,791 kernels, none longer than 1.5 µs, kept the GPU busy for 1.7 ms (0.9%; the report's 2% is over the judged steps and includes another graphics process's rendering);
+- only the step thread worked for 93.8% of the step, both worked for 0.9%, neither for 5.3%, and the GPU alone for 832 ns (0.0%).
 
 With almost no GPU work running beside it, the callback's rendering time contributes directly to the step time.
 

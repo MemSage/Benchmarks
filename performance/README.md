@@ -4,7 +4,7 @@ Training steps slower than they should be because of avoidable host work, synchr
 
 6 cases, each reproduced against its control and detected by `memsage perf`: the expected finding on the bug and not on the control, on the same MemSage build. Four of them were detected on 2026-12-06 on memsage-core main `089e4370`, with both arms run (3 launches per arm, PEFT one); the other two on earlier builds, and the last column gives each case's latest result. Each file first analyses the problem, then gives MemSage's report.
 
-Since memsage-core `main` at `81de8423f` (2026-12-07), plain `memsage perf` measures the host side only; jobs that use a GPU, as all six cases here do, are launched with `memsage perf --torch` from then on. Of the results below, only the 2026-12-07 Lightning rerun used `--torch`; results recorded before that date used plain `memsage perf`, which then measured both sides.
+Since memsage-core `main` at `81de8423f` (2026-12-07), plain `memsage perf` measures the host side only; jobs that use a GPU, as all six cases here do, need `memsage perf --torch`, and the cases' harnesses now launch it. Of the results below, only the 2026-12-07 Lightning rerun used `--torch`; results recorded before that date used plain `memsage perf`, which then measured both sides.
 
 [All results](../README.md)
 
