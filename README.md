@@ -1,6 +1,6 @@
 # MemSage Verified Results
 
-These are 95 real bugs from open-source ML software. Each one was reproduced on a pinned
+These are 96 real bugs from open-source ML software. Each one was reproduced on a pinned
 environment and run under MemSage, and for all but one of them MemSage's report shows the problem, either as a warning or as the memory and the code that holds it; each case file gives its status (Detected, Reported or Attributed). The exception, a new bug found from MemSage's capture data rather than from a warning, is marked as not detected. The bugs come from
 PyTorch, DeepSpeed, NCCL, SGLang, vLLM, Hugging Face transformers / PEFT / TRL, Megatron-LM,
 Unsloth, Lightning, torchtune, verl, Lance, polars, PyO3 and others. Almost all of them were taken
@@ -16,13 +16,13 @@ from public issue reports; [ten](new-bugs/README.md) were reported upstream by u
 | [NCCL GPU memory](nccl-gpu-memory/README.md) | 5 |
 | [Inference servers](inference-serving/README.md) | 9 |
 | [RL training and rollout stacks](rl-training/README.md) | 4 |
-| [Configuration: a requested setting silently not applied](configuration/README.md) | 16 |
+| [Configuration: a requested setting silently not applied](configuration/README.md) | 17 |
 | [Performance](performance/README.md) | 6 |
 | [Correctness: wrong results or corrupted state](correctness/README.md) | 2 |
 | [New bugs found by MemSage](new-bugs/README.md) | 10 |
-| **Total** | **96** |
+| **Total** | **97** |
 
-The FlexAttention fallback has a page under both Configuration and New bugs, so the 96 pages cover 95 bugs.
+The FlexAttention fallback has a page under both Configuration and New bugs, so the 97 pages cover 96 bugs.
 
 Each category's page lists its applications in a table, with one file per case. Every case file
 has two parts:
