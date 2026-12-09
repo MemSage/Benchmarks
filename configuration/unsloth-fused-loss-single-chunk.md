@@ -17,7 +17,7 @@
 Unsloth computes the training loss with a fused cross-entropy that splits the `tokens × vocabulary`
 logits into chunks, so that they never exist at once. The user asks for nothing here: the chunking
 is a framework default. With unsloth_zoo 2026.3.4, long rows get one chunk, so the full logits are
-built in one piece. There is no error and no warning. The report's 12 GB card ran out of memory
+built in one piece. Nothing warns; on a card with room the step completes. The report's 12 GB card ran out of memory
 allocating 7.58 GiB, which is 2 × 4096 × 248,320 × 4 B: the full fp32 logits.
 
 ### Root cause
@@ -50,12 +50,13 @@ transient at about 4 times the 4 bytes per logit.
 
 Without MemSage, 3 runs per arm:
 
-| Arm | Chunks per step | Step peak allocated | × full fp32 logits (8,136,949,760 B) |
+| Arm | Chunks per step | Step peak allocated (steps 2 and 3) | Step excess over the full fp32 logits (8,136,949,760 B) |
 |---|---|---|---|
-| bug: unsloth_zoo 2026.3.4 | **1** | **8,228,404,736 B** | **1.0007 to 1.0008** |
-| fixed: unsloth_zoo 2026.10.3 | 8 | 1,110,613,504 B | 0.1257 to 0.1258 |
+| bug: unsloth 2026.3.8 / unsloth_zoo 2026.3.4 | **1** | **8,228,404,736 B** | **1.0007 to 1.0008 ×** |
+| fixed: unsloth 2026.10.3 / unsloth_zoo 2026.10.3 | 8 | 1,110,613,504 B | 0.1257 to 0.1258 × |
 
-Each step of the bug allocates 7.4 times the control's peak. On the 32 GB card the step completes;
+The step excess is what a step allocates above the memory held before it; the three runs of an arm
+agree to the byte. The bug's step peak is 7.4 times the control's. On the 32 GB card the step completes;
 on the report's 12 GB card it ran out of memory.
 
 ### Limitations
@@ -82,7 +83,8 @@ check (B13) has no hook in Unsloth's loss.
 `memsage preflight --torch --no-auto-bind --steps 4 --seconds 480` on the workload, which binds the
 model and optimizer itself; no contract. One launch of the bug, 2026-12-07, with the command and
 environment of the case's own harness. The harness's frozen criteria, applied to the launch's output,
-score it as detected.
+score the bug launch as detected; a detection of the case by those criteria also needs MemSage to
+stay silent on the fixed arm, which was not run.
 
 | | |
 |---|---|
